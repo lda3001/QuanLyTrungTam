@@ -139,7 +139,7 @@ export const classScheduleSchema = z
     weekday: z.number().min(0).max(6),
     startTime: time,
     endTime: time,
-    room: z.string().trim().max(50).nullable().optional()
+    room: z.string().trim().max(255).nullable().optional()
   })
   .refine((v) => v.startTime < v.endTime, {
     message: 'Giờ kết thúc phải sau giờ bắt đầu',
@@ -152,7 +152,7 @@ export const classSchema = z
     name: z.string().trim().min(2, 'Tên lớp tối thiểu 2 ký tự').max(150),
     courseId: z.number({ required_error: 'Chọn khoá học' }).min(1, 'Chọn khoá học'),
     teacherId: z.number().nullable().optional(),
-    room: z.string().trim().max(50).nullable().optional(),
+    room: z.string().trim().max(255).nullable().optional(),
     startDate: isoDate,
     endDate: isoDate,
       maxStudents: z.number().min(1, 'Sĩ số tối thiểu 1').max(500),
@@ -180,7 +180,7 @@ export const sessionSchema = z
     sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Chọn ngày học'),
     startTime: time,
     endTime: time,
-    room: z.string().trim().max(50).nullable().optional(),
+    room: z.string().trim().max(255).nullable().optional(),
     teacherId: z.number().nullable().optional(),
     topic: z.string().trim().max(200).nullable().optional(),
     status: z.nativeEnum(SessionStatus),

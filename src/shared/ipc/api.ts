@@ -1,5 +1,22 @@
 import type { IpcResult, PageResult, SelectOption } from '../types/common'
+import type { ResolveSepayInput, SepayTuitionEvent, TuitionNotice, TuitionNoticeInput } from '../types/sepay'
 import type { UpdateStatus } from '../types/update'
+import type {
+  ZaloChatHistory,
+  ZaloChatTarget,
+  ZaloContactProfile,
+  ZaloConnectionStatus,
+  ZaloFriendInviteInput,
+  ZaloFriendInviteResult,
+  ZaloFriendStatus,
+  ZaloInboxEntry,
+  ZaloInboxQuery,
+  ZaloQrStatus,
+  ZaloRecipient,
+  ZaloSendInput,
+  ZaloSticker,
+  ZaloStickerQuery
+} from '../types/zalo-chat'
 import type {
   ActivityLog,
   AppSetting,
@@ -40,6 +57,7 @@ import type {
   ExportPdfRequest,
   ExportRequest,
   GenerateSessionsInput,
+  SchedulePreview,
   ImportResult,
   LoginInput,
   LogQuery,
@@ -71,6 +89,14 @@ import type {
 type R<T> = Promise<IpcResult<T>>
 
 export interface AppApi {
+  zalo: {
+    status(): R<ZaloConnectionStatus>
+    inbox(query: ZaloInboxQuery): R<PageResult<ZaloInboxEntry>>
+    startQr(): R<ZaloQrStatus>
+    qrStatus(): R<ZaloQrStatus>
+    disconnect(): R<void>
+  }
+
   auth: {
     login(input: LoginInput): R<AuthUser>
     logout(): R<boolean>
@@ -94,6 +120,34 @@ export interface AppApi {
     importTemplate(): R<string | null>
     classes(studentId: number): R<EnrollmentDetail[]>
     payments(studentId: number): R<PaymentDetail[]>
+    zaloResolve(studentId: number, recipient: ZaloRecipient): R<ZaloChatTarget>
+    zaloProfile(
+      studentId: number,
+      recipient: ZaloRecipient,
+      contactId: string
+    ): R<ZaloContactProfile>
+    zaloHistory(
+      studentId: number,
+      recipient: ZaloRecipient,
+      conversationId: string,
+      page: number
+    ): R<ZaloChatHistory>
+    zaloSend(studentId: number, recipient: ZaloRecipient, input: ZaloSendInput): R<string>
+    zaloStickers(
+      studentId: number,
+      recipient: ZaloRecipient,
+      query: ZaloStickerQuery
+    ): R<ZaloSticker[]>
+    zaloFriendStatus(
+      studentId: number,
+      recipient: ZaloRecipient,
+      contactId: string
+    ): R<ZaloFriendStatus>
+    zaloFriendInvite(
+      studentId: number,
+      recipient: ZaloRecipient,
+      input: ZaloFriendInviteInput
+    ): R<ZaloFriendInviteResult>
   }
 
   teachers: {
@@ -115,6 +169,7 @@ export interface AppApi {
   }
 
   classes: {
+    settlement(id:number, command?: import('../types/settlement').SettlementCommand): R<import('../types/settlement').SettlementView>
     list(query: ClassQuery): R<PageResult<ClassRoomDetail>>
     get(id: number): R<ClassRoomDetail>
     create(input: ClassInput): R<ClassRoomDetail>
@@ -133,6 +188,11 @@ export interface AppApi {
     enrollTemplate(): R<string | null>
   }
 
+  rooms: {
+    list(): R<import('../types/rooms').Room[]>
+    save(input: import('../types/rooms').RoomInput | import('../types/rooms').Room): R<number>
+    bookings(from: string,to: string): R<import('../types/rooms').RoomBooking[]>
+  }
   sessions: {
     list(query: SessionQuery): R<ClassSessionDetail[]>
     get(id: number): R<ClassSessionDetail>
@@ -140,6 +200,7 @@ export interface AppApi {
     update(id: number, input: SessionInput): R<ClassSession>
     remove(id: number): R<boolean>
     move(input: MoveSessionInput): R<ClassSession>
+    preview(input: GenerateSessionsInput): R<SchedulePreview>
     generate(input: GenerateSessionsInput): R<number>
   }
 
@@ -159,10 +220,13 @@ export interface AppApi {
     get(id: number): R<PaymentDetail>
     create(input: PaymentInput): R<PaymentDetail>
     update(id: number, input: PaymentInput): R<PaymentDetail>
-    remove(id: number): R<boolean>
+    cancel(id: number, reason: string, updatedAt: number): R<boolean>
     debts(query: DebtQuery): R<PageResult<DebtRow>>
     receipt(paymentId: number): R<ReceiptData>
     studentEnrollments(studentId: number): R<EnrollmentDetail[]>
+    prepareTuitionNotice(input: TuitionNoticeInput): R<TuitionNotice>
+    sepayEvents(reviewOnly: boolean): R<SepayTuitionEvent[]>
+    resolveSepay(input: ResolveSepayInput): R<{ paymentCode: string | null }>
     adjustTuition(enrollmentId: number, input: TuitionAdjustmentInput): R<boolean>
     tuitionHistory(enrollmentId: number): R<TuitionAdjustment[]>
   }

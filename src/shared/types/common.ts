@@ -28,8 +28,7 @@ export interface PageResult<T> {
  * Renderer kiểm tra `ok` rồi mới dùng `data`.
  */
 export type IpcResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string; details?: unknown } }
+  { ok: true; data: T } | { ok: false; error: { code: string; message: string; details?: unknown } }
 
 export const ErrorCode = {
   UNKNOWN: 'UNKNOWN',
@@ -39,6 +38,7 @@ export const ErrorCode = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
   CONFLICT: 'CONFLICT',
+  ZALO_SEND_UNCONFIRMED: 'ZALO_SEND_UNCONFIRMED',
   DB_ERROR: 'DB_ERROR'
 } as const
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]

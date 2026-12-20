@@ -1,0 +1,1 @@
+ALTER TABLE `class_sessions` ADD `generated_from` varchar(64);

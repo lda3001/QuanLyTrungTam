@@ -6,37 +6,37 @@ import type { Course } from '@shared/types/entities'
 import type { CourseInput, CourseQuery } from '@shared/types/dto'
 
 export class CourseService {
-  list(query: CourseQuery): PageResult<Course> {
+  async list(query: CourseQuery): Promise<PageResult<Course>> {
     return courseRepository.list(query ?? {})
   }
 
-  get(id: number): Course {
+  async get(id: number): Promise<Course> {
     return courseRepository.findByIdOrFail(id, 'Khoá học')
   }
 
-  create(input: CourseInput): Course {
+  async create(input: CourseInput): Promise<Course> {
     this.validate(input)
-    const course = courseRepository.create(input)
-    audit('create', 'courses', course.id, `Thêm khoá học ${course.code} — ${course.name}`)
+    const course = await courseRepository.create(input)
+    await audit('create', 'courses', course.id, `Thêm khoá học ${course.code} — ${course.name}`)
     return course
   }
 
-  update(id: number, input: CourseInput): Course {
+  async update(id: number, input: CourseInput): Promise<Course> {
     this.validate(input)
-    const course = courseRepository.update(id, input)
-    audit('update', 'courses', course.id, `Cập nhật khoá học ${course.code} — ${course.name}`)
+    const course = await courseRepository.update(id, input)
+    await audit('update', 'courses', course.id, `Cập nhật khoá học ${course.code} — ${course.name}`)
     return course
   }
 
-  remove(id: number): boolean {
-    const course = courseRepository.findByIdOrFail(id, 'Khoá học')
-    courseRepository.assertDeletable(id)
-    const done = courseRepository.softDelete(id)
-    if (done) audit('delete', 'courses', id, `Xoá khoá học ${course.code} — ${course.name}`)
+  async remove(id: number): Promise<boolean> {
+    const course = await courseRepository.findByIdOrFail(id, 'Khoá học')
+    await courseRepository.assertDeletable(id)
+    const done = await courseRepository.softDelete(id)
+    if (done) await audit('delete', 'courses', id, `Xoá khoá học ${course.code} — ${course.name}`)
     return done
   }
 
-  options(): SelectOption[] {
+  async options(): Promise<SelectOption[]> {
     return courseRepository.options()
   }
 

@@ -27,6 +27,8 @@ import {
 } from 'recharts'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatCard } from '@/components/common/StatCard'
+import { usePermission } from '@/hooks/usePermission'
+import { PERMISSIONS } from '@shared/constants/permissions'
 import { dashboardService } from '@/services/admin.service'
 import {
   dayjs,
@@ -51,22 +53,25 @@ const PIE_COLORS = ['#52c41a', '#faad14', '#ff4d4f']
 export default function DashboardPage() {
   const navigate = useNavigate()
   const { token } = theme.useToken()
+  const { user, can } = usePermission()
+  const canViewPayments = can(PERMISSIONS.PAYMENT_VIEW)
+  const statWidth = canViewPayments ? { lg: 8, xxl: 4 } : { lg: 6 }
 
   const { data, error, isLoading } = useQuery({
-    queryKey: ['dashboard'],
+    queryKey: ['dashboard', user?.id, canViewPayments],
     queryFn: () => dashboardService.data(),
     // Giữ cache ngắn để chuyển trang mượt, nhưng luôn làm mới khi quay lại Dashboard.
     staleTime: 60_000,
     refetchOnMount: 'always',
-    refetchOnWindowFocus: true 
+    refetchOnWindowFocus: true
   })
 
   const summary = data?.summary
 
-  const revenueTrend = useMemo(
-    () => (summary ? growthPercent(summary.monthRevenue, summary.prevMonthRevenue) : 0),
-    [summary]
-  )
+  const revenueTrend =
+    summary?.monthRevenue != null && summary.prevMonthRevenue != null
+      ? growthPercent(summary.monthRevenue, summary.prevMonthRevenue)
+      : undefined
 
   const revenueData = useMemo(
     () => (data?.revenueByMonth ?? []).map((r) => ({ ...r, label: formatMonthLabel(r.month) })),
@@ -136,7 +141,7 @@ export default function DashboardPage() {
       )}
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
+        <Col xs={24} sm={12} {...statWidth}>
           <StatCard
             title="Tổng học viên"
             value={formatNumber(summary?.totalStudents)}
@@ -147,7 +152,7 @@ export default function DashboardPage() {
             onClick={() => navigate('/students')}
           />
         </Col>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
+        <Col xs={24} sm={12} {...statWidth}>
           <StatCard
             title="Giáo viên"
             value={formatNumber(summary?.totalTeachers)}
@@ -157,7 +162,7 @@ export default function DashboardPage() {
             onClick={() => navigate('/teachers')}
           />
         </Col>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
+        <Col xs={24} sm={12} {...statWidth}>
           <StatCard
             title="Lớp học"
             value={formatNumber(summary?.totalClasses)}
@@ -168,30 +173,34 @@ export default function DashboardPage() {
             onClick={() => navigate('/classes')}
           />
         </Col>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
-          <StatCard
-            title="Doanh thu tháng"
-            value={formatCompactCurrency(summary?.monthRevenue)}
-            icon={<DollarCircleOutlined />}
-            color="#52c41a"
-            trend={revenueTrend}
-            trendLabel="so với tháng trước"
-            loading={isLoading}
-            onClick={() => navigate('/payments')}
-          />
-        </Col>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
-          <StatCard
-            title="Học phí chưa thu"
-            value={formatCompactCurrency(summary?.unpaidAmount)}
-            suffix={summary ? `/ ${summary.unpaidCount} khoản` : undefined}
-            icon={<ExclamationCircleOutlined />}
-            color="#ff4d4f"
-            loading={isLoading}
-            onClick={() => navigate('/debts')}
-          />
-        </Col>
-        <Col xs={24} sm={12} lg={8} xxl={4}>
+        {canViewPayments && (
+          <>
+            <Col xs={24} sm={12} {...statWidth}>
+              <StatCard
+                title="Doanh thu tháng"
+                value={formatCompactCurrency(summary?.monthRevenue)}
+                icon={<DollarCircleOutlined />}
+                color="#52c41a"
+                trend={revenueTrend}
+                trendLabel="so với tháng trước"
+                loading={isLoading}
+                onClick={() => navigate('/payments')}
+              />
+            </Col>
+            <Col xs={24} sm={12} {...statWidth}>
+              <StatCard
+                title="Học phí chưa thu"
+                value={formatCompactCurrency(summary?.unpaidAmount)}
+                suffix={summary ? `/ ${summary.unpaidCount} khoản` : undefined}
+                icon={<ExclamationCircleOutlined />}
+                color="#ff4d4f"
+                loading={isLoading}
+                onClick={() => navigate('/debts')}
+              />
+            </Col>
+          </>
+        )}
+        <Col xs={24} sm={12} {...statWidth}>
           <StatCard
             title="Buổi học hôm nay"
             value={formatNumber(summary?.todaySessions)}
@@ -205,89 +214,93 @@ export default function DashboardPage() {
 
       {/* ---------------- Biểu đồ ---------------- */}
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-        <Col xs={24} xl={16}>
-          <Card title="Doanh thu 12 tháng gần nhất" styles={{ body: { paddingTop: 8 } }}>
-            {isLoading ? (
-              <Skeleton active paragraph={{ rows: 6 }} />
-            ) : (
-              <ResponsiveContainer width="100%" height={320}>
-                <AreaChart data={revenueData} margin={{ top: 12, right: 8, left: 8, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={token.colorPrimary} stopOpacity={0.45} />
-                      <stop offset="100%" stopColor={token.colorPrimary} stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={token.colorSplit} vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: token.colorTextSecondary }} tickMargin={8} />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: token.colorTextSecondary }}
-                    tickFormatter={(v: number) => formatCompactCurrency(v)}
-                    width={70}
-                  />
-                  <ReTooltip
-                    formatter={(value: number) => [formatCurrency(value), 'Doanh thu']}
-                    contentStyle={{
-                      background: token.colorBgElevated,
-                      border: `1px solid ${token.colorBorder}`,
-                      borderRadius: 8,
-                      color: token.colorText
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="revenue"
-                    stroke={token.colorPrimary}
-                    strokeWidth={2.5}
-                    fill="url(#revenueFill)"
-                    name="Doanh thu"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
-          </Card>
-        </Col>
+        {canViewPayments && (
+          <>
+            <Col xs={24} xl={16}>
+              <Card title="Doanh thu 12 tháng gần nhất" styles={{ body: { paddingTop: 8 } }}>
+                {isLoading ? (
+                  <Skeleton active paragraph={{ rows: 6 }} />
+                ) : (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <AreaChart data={revenueData} margin={{ top: 12, right: 8, left: 8, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={token.colorPrimary} stopOpacity={0.45} />
+                          <stop offset="100%" stopColor={token.colorPrimary} stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke={token.colorSplit} vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 12, fill: token.colorTextSecondary }} tickMargin={8} />
+                      <YAxis
+                        tick={{ fontSize: 12, fill: token.colorTextSecondary }}
+                        tickFormatter={(v: number) => formatCompactCurrency(v)}
+                        width={70}
+                      />
+                      <ReTooltip
+                        formatter={(value: number) => [formatCurrency(value), 'Doanh thu']}
+                        contentStyle={{
+                          background: token.colorBgElevated,
+                          border: `1px solid ${token.colorBorder}`,
+                          borderRadius: 8,
+                          color: token.colorText
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="revenue"
+                        stroke={token.colorPrimary}
+                        strokeWidth={2.5}
+                        fill="url(#revenueFill)"
+                        name="Doanh thu"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </Card>
+            </Col>
 
-        <Col xs={24} xl={8}>
-          <Card title="Tỷ lệ đóng học phí" styles={{ body: { paddingTop: 8 } }}>
-            {isLoading ? (
-              <Skeleton active paragraph={{ rows: 6 }} />
-            ) : (data?.paymentRatio ?? []).every((p) => p.value === 0) ? (
-              <Empty description="Chưa có dữ liệu học phí" style={{ padding: '60px 0' }} />
-            ) : (
-              <ResponsiveContainer width="100%" height={320}>
-                <PieChart>
-                  <Pie
-                    data={data?.paymentRatio ?? []}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={70}
-                    outerRadius={110}
-                    paddingAngle={3}
-                    // Nhãn hiện số lượng ngay trên lát bánh, đỡ phải rê chuột
-                    label={({ value }: { value: number }) => (value > 0 ? String(value) : '')}
-                  >
-                    {(data?.paymentRatio ?? []).map((entry, index) => (
-                      <Cell key={entry.key} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <ReTooltip
-                    formatter={(value: number, name: string) => [`${value} học viên`, name]}
-                    contentStyle={{
-                      background: token.colorBgElevated,
-                      border: `1px solid ${token.colorBorder}`,
-                      borderRadius: 8,
-                      color: token.colorText
-                    }}
-                  />
-                  <Legend verticalAlign="bottom" height={36} />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </Card>
-        </Col>
+            <Col xs={24} xl={8}>
+              <Card title="Tỷ lệ đóng học phí" styles={{ body: { paddingTop: 8 } }}>
+                {isLoading ? (
+                  <Skeleton active paragraph={{ rows: 6 }} />
+                ) : (data?.paymentRatio ?? []).every((p) => p.value === 0) ? (
+                  <Empty description="Chưa có dữ liệu học phí" style={{ padding: '60px 0' }} />
+                ) : (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <PieChart>
+                      <Pie
+                        data={data?.paymentRatio ?? []}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={70}
+                        outerRadius={110}
+                        paddingAngle={3}
+                        // Nhãn hiện số lượng ngay trên lát bánh, đỡ phải rê chuột
+                        label={({ value }: { value: number }) => (value > 0 ? String(value) : '')}
+                      >
+                        {(data?.paymentRatio ?? []).map((entry, index) => (
+                          <Cell key={entry.key} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <ReTooltip
+                        formatter={(value: number, name: string) => [`${value} học viên`, name]}
+                        contentStyle={{
+                          background: token.colorBgElevated,
+                          border: `1px solid ${token.colorBorder}`,
+                          borderRadius: 8,
+                          color: token.colorText
+                        }}
+                      />
+                      <Legend verticalAlign="bottom" height={36} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </Card>
+            </Col>
+          </>
+        )}
 
-        <Col xs={24} xl={12}>
+        <Col xs={24} xl={canViewPayments ? 12 : 24}>
           <Card title="Học viên theo khoá học" styles={{ body: { paddingTop: 8 } }}>
             {isLoading ? (
               <Skeleton active paragraph={{ rows: 6 }} />
@@ -324,47 +337,49 @@ export default function DashboardPage() {
           </Card>
         </Col>
 
-        <Col xs={24} xl={12}>
-          <Card
-            title="Phiếu thu gần đây"
-            extra={<a onClick={() => navigate('/payments')}>Xem tất cả</a>}
-            styles={{ body: { padding: '8px 16px' } }}
-          >
-            {isLoading ? (
-              <Skeleton active paragraph={{ rows: 6 }} />
-            ) : (
-              <List
-                dataSource={data?.recentPayments ?? []}
-                locale={{ emptyText: <Empty description="Chưa có phiếu thu" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
-                renderItem={(item) => (
-                  <List.Item>
-                    <List.Item.Meta
-                      title={
-                        <Flex justify="space-between" gap={12}>
-                          <span>{item.studentName}</span>
-                          <Typography.Text strong style={{ color: token.colorSuccess }}>
-                            {formatCurrency(item.amount)}
-                          </Typography.Text>
-                        </Flex>
-                      }
-                      description={
-                        <Space size={8} wrap>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {item.code}
-                          </Typography.Text>
-                          <Tag style={{ margin: 0 }}>{PaymentMethodLabel[item.method]}</Tag>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {dayjs(item.paidDate).format('DD/MM/YYYY')}
-                          </Typography.Text>
-                        </Space>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-          </Card>
-        </Col>
+        {canViewPayments && (
+          <Col xs={24} xl={12}>
+            <Card
+              title="Phiếu thu gần đây"
+              extra={<a onClick={() => navigate('/payments')}>Xem tất cả</a>}
+              styles={{ body: { padding: '8px 16px' } }}
+            >
+              {isLoading ? (
+                <Skeleton active paragraph={{ rows: 6 }} />
+              ) : (
+                <List
+                  dataSource={data?.recentPayments ?? []}
+                  locale={{ emptyText: <Empty description="Chưa có phiếu thu" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+                  renderItem={(item) => (
+                    <List.Item>
+                      <List.Item.Meta
+                        title={
+                          <Flex justify="space-between" gap={12}>
+                            <span>{item.studentName}</span>
+                            <Typography.Text strong style={{ color: token.colorSuccess }}>
+                              {formatCurrency(item.amount)}
+                            </Typography.Text>
+                          </Flex>
+                        }
+                        description={
+                          <Space size={8} wrap>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {item.code}
+                            </Typography.Text>
+                            <Tag style={{ margin: 0 }}>{PaymentMethodLabel[item.method]}</Tag>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {dayjs(item.paidDate).format('DD/MM/YYYY')}
+                            </Typography.Text>
+                          </Space>
+                        }
+                      />
+                    </List.Item>
+                  )}
+                />
+              )}
+            </Card>
+          </Col>
+        )}
       </Row>
 
       {/* ---------------- Lịch học hôm nay ---------------- */}

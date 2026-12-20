@@ -1,55 +1,45 @@
-import type Database from 'better-sqlite3'
+import { execute, queryOne } from '../database/connection'
+import { AppError } from './errors'
 
-/**
- * Sinh mã tự động dạng <PREFIX><số thứ tự>, ví dụ HV0001, GV0007.
- *
- * Cách làm: lấy số lớn nhất đang có rồi +1, chạy bên trong transaction của
- * lệnh tạo bản ghi. Kết hợp với UNIQUE INDEX trên cột code, dữ liệu không thể
- * trùng ngay cả khi có lỗi logic — ràng buộc ở database mới là chốt chặn cuối.
- */
-export function generateCode(
-  sqlite: Database.Database,
-  table: 'students' | 'teachers' | 'courses' | 'classes' | 'payments',
+type CodeTable = 'students' | 'teachers' | 'courses' | 'classes' | 'payments'
+
+/** Cấp mã trong cùng transaction với bản ghi sử dụng mã đó. */
+export async function generateCode(
+  table: CodeTable,
   prefix: string,
   padLength = 4
-): string {
-  const row = sqlite
-    .prepare(
-      `SELECT code FROM ${table}
-       WHERE code LIKE ?
-       ORDER BY LENGTH(code) DESC, code DESC
-       LIMIT 1`
-    )
-    .get(`${prefix}%`) as { code: string } | undefined
-
-  let next = 1
-  if (row?.code) {
-    const digits = row.code.slice(prefix.length).replace(/\D/g, '')
-    if (digits) next = parseInt(digits, 10) + 1
-  }
-
+): Promise<string> {
+  // Upsert lấy khóa ghi trên đúng cặp (loại, tiền tố) cho đến khi commit.
+  await execute(
+    `INSERT INTO code_sequences (scope, prefix, current_value) VALUES (?,?,0)
+     ON DUPLICATE KEY UPDATE current_value = current_value`,
+    table,
+    prefix
+  )
+  const sequence = await queryOne<{ currentValue: number }>(
+    `SELECT current_value AS currentValue FROM code_sequences WHERE scope = ? AND prefix = ?`,
+    table,
+    prefix
+  )
+  const pattern = `${prefix.replace(/[!%_]/g, (character) => `!${character}`)}%`
+  const existing = await queryOne<{ lastValue: number | string | null }>(
+    `SELECT MAX(CAST(NULLIF(REGEXP_REPLACE(SUBSTRING(code, CHAR_LENGTH(?) + 1), '[^0-9]', ''), '') AS UNSIGNED)) AS lastValue
+     FROM ${table} WHERE code LIKE ? ESCAPE '!'`,
+    prefix,
+    pattern
+  )
+  const next = Math.max(sequence?.currentValue ?? 0, Number(existing?.lastValue ?? 0)) + 1
+  if (!Number.isSafeInteger(next)) throw AppError.validation('Số thứ tự của mã vượt giới hạn.')
+  await execute(
+    `UPDATE code_sequences SET current_value = ? WHERE scope = ? AND prefix = ?`,
+    next,
+    table,
+    prefix
+  )
   return `${prefix}${String(next).padStart(padLength, '0')}`
 }
 
-/** Mã phiếu thu có thêm năm–tháng để dễ tra cứu sổ sách: PT2026070001 */
-export function generateReceiptCode(sqlite: Database.Database, prefix: string, date: string): string {
+export function generateReceiptCode(prefix: string, date: string): Promise<string> {
   const [year, month] = date.split('-')
-  const fullPrefix = `${prefix}${year}${month}`
-
-  const row = sqlite
-    .prepare(
-      `SELECT code FROM payments
-       WHERE code LIKE ?
-       ORDER BY code DESC
-       LIMIT 1`
-    )
-    .get(`${fullPrefix}%`) as { code: string } | undefined
-
-  let next = 1
-  if (row?.code) {
-    const digits = row.code.slice(fullPrefix.length)
-    if (digits) next = parseInt(digits, 10) + 1
-  }
-
-  return `${fullPrefix}${String(next).padStart(4, '0')}`
+  return generateCode('payments', `${prefix}${year}${month}`)
 }

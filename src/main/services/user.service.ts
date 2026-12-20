@@ -7,44 +7,47 @@ import type { Role, RoleWithPermissions, UserDetail } from '@shared/types/entiti
 import type { RoleInput, UserInput, UserQuery } from '@shared/types/dto'
 
 export class UserService {
-  list(query: UserQuery): PageResult<UserDetail> {
+  async list(query: UserQuery): Promise<PageResult<UserDetail>> {
     return userRepository.list(query ?? {})
   }
 
-  get(id: number): UserDetail {
+  async get(id: number): Promise<UserDetail> {
     return userRepository.detail(id)
   }
 
-  create(input: UserInput): UserDetail {
-    this.validate(input)
-    const user = userRepository.create(input)
-    audit('create', 'users', user.id, `Thêm tài khoản ${user.username} (${user.roleName})`)
+  async create(input: UserInput): Promise<UserDetail> {
+    await this.validate(input)
+    const user = await userRepository.create(input)
+    await audit('create', 'users', user.id, `Thêm tài khoản ${user.username} (${user.roleName})`)
     return user
   }
 
-  update(id: number, input: UserInput): UserDetail {
-    this.validate(input, true)
-    const user = userRepository.update(id, input)
-    audit('update', 'users', user.id, `Cập nhật tài khoản ${user.username}`)
+  async update(id: number, input: UserInput): Promise<UserDetail> {
+    await this.validate(input, true)
+    const user = await userRepository.update(id, input)
+    await audit('update', 'users', user.id, `Cập nhật tài khoản ${user.username}`)
     return user
   }
 
-  remove(id: number): boolean {
-    const user = userRepository.detail(id)
-    userRepository.assertDeletable(id)
-    const done = userRepository.softDelete(id)
-    if (done) audit('delete', 'users', id, `Xoá tài khoản ${user.username}`)
+  async remove(id: number): Promise<boolean> {
+    const user = await userRepository.detail(id)
+    await userRepository.assertDeletable(id)
+    const done = await userRepository.softDelete(id)
+    if (done) await audit('delete', 'users', id, `Xoá tài khoản ${user.username}`)
     return done
   }
 
-  private validate(input: UserInput, isUpdate = false): void {
+  private async validate(input: UserInput, isUpdate = false): Promise<void> {
     const username = input.username?.trim()
     if (!username) throw AppError.validation('Tên đăng nhập không được để trống.')
     if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
-      throw AppError.validation('Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới và gạch ngang (3–32 ký tự).')
+      throw AppError.validation(
+        'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới và gạch ngang (3–32 ký tự).'
+      )
     }
     if (!input.fullName?.trim()) throw AppError.validation('Họ tên không được để trống.')
-    if (!roleRepository.exists(input.roleId)) throw AppError.validation('Vai trò không tồn tại.')
+    if (!(await roleRepository.exists(input.roleId)))
+      throw AppError.validation('Vai trò không tồn tại.')
     if (!isUpdate && (!input.password || input.password.length < 6)) {
       throw AppError.validation('Mật khẩu phải có ít nhất 6 ký tự.')
     }
@@ -55,35 +58,35 @@ export class UserService {
 }
 
 export class RoleService {
-  list(): RoleWithPermissions[] {
+  async list(): Promise<RoleWithPermissions[]> {
     return roleRepository.listWithPermissions()
   }
 
-  create(input: RoleInput): Role {
+  async create(input: RoleInput): Promise<Role> {
     this.validate(input)
-    const role = roleRepository.create(input)
-    audit('create', 'roles', role.id, `Thêm vai trò ${role.name}`)
+    const role = await roleRepository.create(input)
+    await audit('create', 'roles', role.id, `Thêm vai trò ${role.name}`)
     return role
   }
 
-  update(id: number, input: RoleInput): Role {
+  async update(id: number, input: RoleInput): Promise<Role> {
     this.validate(input)
-    const role = roleRepository.update(id, input)
-    audit('update', 'roles', role.id, `Cập nhật quyền vai trò ${role.name}`, {
+    const role = await roleRepository.update(id, input)
+    await audit('update', 'roles', role.id, `Cập nhật quyền vai trò ${role.name}`, {
       permissions: input.permissions.length
     })
     return role
   }
 
-  remove(id: number): boolean {
-    const role = roleRepository.findByIdOrFail(id, 'Vai trò')
-    roleRepository.assertDeletable(id)
-    const done = roleRepository.softDelete(id)
-    if (done) audit('delete', 'roles', id, `Xoá vai trò ${role.name}`)
+  async remove(id: number): Promise<boolean> {
+    const role = await roleRepository.findByIdOrFail(id, 'Vai trò')
+    await roleRepository.assertDeletable(id)
+    const done = await roleRepository.softDelete(id)
+    if (done) await audit('delete', 'roles', id, `Xoá vai trò ${role.name}`)
     return done
   }
 
-  options(): SelectOption[] {
+  async options(): Promise<SelectOption[]> {
     return roleRepository.options()
   }
 

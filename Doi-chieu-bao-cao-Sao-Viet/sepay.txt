@@ -1,0 +1,34 @@
+npm notice run quanly-trungtam@1.0.4 test:sepay
+npm notice run esbuild server/sepay.test.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --alias:@main=./src/main --outfile=dist-server/sepay.test.mjs && node --test dist-server/sepay.test.mjs
+
+  dist-server\sepay.test.mjs  122.9kb
+
+Done in 23ms
+[db] Kết nối MySQL sẵn sàng: qltt_sepay_test_a7aa77f572efb5c8
+▶ Đối soát SePay qua webhook và MySQL
+  ✔ Từ chối khóa sai và dữ liệu không hợp lệ, bỏ qua tiền ra và tài khoản khác (91.1822ms)
+  ✔ before_request (9.5586ms)
+  ✔ reference_missing (21.0731ms)
+  ✔ reference_unknown (15.3726ms)
+  ✔ reference_ambiguous (11.1599ms)
+  ✔ balance_changed (24.3883ms)
+  ✔ amount_mismatch (6.1224ms)
+  ✔ matched (185.1812ms)
+  ✔ already_paid (17.8051ms)
+  ✔ Chỉ ghi một phiếu chuyển khoản khi gửi lại webhook và thanh toán lại mã cũ (1.6907ms)
+  ✔ Kiểm tra quyền xem phiếu thu và hai bộ lọc (2.5509ms)
+  ✔ Từ chối giao dịch đã khớp, thiếu ghi chú, sai học viên hoặc vượt công nợ (11.4251ms)
+  ✔ Hai người xác nhận đồng thời chỉ tạo một phiếu thu và giảm đúng công nợ (28.2541ms)
+  ✔ Liên kết phiếu có sẵn, không thu lần hai và không dùng lại cùng một phiếu (35.3191ms)
+  ✔ Giao dịch mẫu lập phiếu và giảm công nợ đúng một lần (20.0377ms)
+  ✔ Giao dịch mẫu liên kết phiếu có sẵn mà không tăng doanh thu (15.0055ms)
+  ✔ Đóng giao dịch mẫu và giao dịch webhook không lập phiếu, giữ lịch sử (12.0468ms)
+✔ Đối soát SePay qua webhook và MySQL (3163.7702ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5441.0296

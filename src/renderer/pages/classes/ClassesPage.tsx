@@ -191,9 +191,9 @@ export default function ClassesPage() {
             menu={{
               items: [
                 { key: 'view', icon: <EyeOutlined />, label: 'Chi tiết & xếp lớp' },
-                { key: 'edit', icon: <EditOutlined />, label: 'Chỉnh sửa' },
+                { key: 'edit', icon: <EditOutlined />, label: 'Chỉnh sửa', disabled: row.status === 'cancelled' },
                 { type: 'divider' },
-                { key: 'delete', icon: <DeleteOutlined />, label: 'Xoá', danger: true }
+                { key: 'delete', icon: <DeleteOutlined />, label: 'Xoá', danger: true, disabled: row.status === 'cancelled' }
               ],
               onClick: ({ key, domEvent }) => {
                 domEvent.stopPropagation()

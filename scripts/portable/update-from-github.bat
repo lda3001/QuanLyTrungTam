@@ -8,6 +8,11 @@ set "DOWNLOAD_URL=https://github.com/%REPO%/releases/latest/download/%ASSET%"
 set "TEMP_DIR=%~dp0.update-temp"
 set "BACKUP_DIR=%~dp0.update-backup"
 
+if not exist "%~dp0node_modules\mysql2\package.json" (
+  echo Can chuyen sang goi MySQL day du theo MYSQL.md truoc khi cap nhat.
+  exit /b 1
+)
+
 echo [1/5] Dang tai ban cap nhat moi nhat tu GitHub...
 if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%"
 mkdir "%TEMP_DIR%" || goto :error
@@ -35,7 +40,7 @@ if exist "%~dp0.server.pid" (
   set /p SERVER_PID=<"%~dp0.server.pid"
 )
 if not defined SERVER_PID (
-  for /f "tokens=5" %%P in ('netstat.exe -ano ^| findstr.exe /R /C:":3001 .*LISTENING"') do if not defined SERVER_PID set "SERVER_PID=%%P"
+  for /f "tokens=5" %%P in ('netstat.exe -ano ^| findstr.exe /R /C:":3002 .*LISTENING"') do if not defined SERVER_PID set "SERVER_PID=%%P"
 )
 if defined SERVER_PID (
   powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -51,7 +56,7 @@ if exist "%~dp0dist-server" move "%~dp0dist-server" "%BACKUP_DIR%\dist-server" >
 move "%TEMP_DIR%\new\dist-web" "%~dp0dist-web" >nul || goto :rollback
 move "%TEMP_DIR%\new\dist-server" "%~dp0dist-server" >nul || goto :rollback
 
-echo [5/5] Cap nhat thanh cong. Du lieu trong data khong bi thay doi.
+echo [5/5] Cap nhat thanh cong. Du lieu nam tren may chu MySQL.
 if exist "%BACKUP_DIR%" rmdir /s /q "%BACKUP_DIR%"
 if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%"
 call "%~dp0start-local.cmd"
@@ -75,7 +80,7 @@ goto :error
 echo Goi ZIP khong co dist-web hoac dist-server dung cau truc.
 
 :error
-echo Cap nhat that bai. Ban cu va data van duoc giu nguyen.
+echo Cap nhat that bai. Kiem tra goi cap nhat va thu lai.
 if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%"
 pause
 exit /b 1

@@ -158,6 +158,7 @@ export interface Enrollment extends BaseEntity {
 }
 
 export interface EnrollmentDetail extends Enrollment {
+  settled?: number
   studentCode: string
   studentName: string
   studentPhone: string | null
@@ -211,6 +212,13 @@ export interface Payment extends BaseEntity {
 }
 
 export interface PaymentDetail extends Payment {
+  cancelledAt?: number | null
+  cancelledByName?: string | null
+  cancelReason?: string | null
+  statusBeforeCancel?: PaymentStatus | null
+  reconciled?: number
+  settlementRefund?: number
+  settled?: number
   studentCode: string
   studentName: string
   studentPhone: string | null

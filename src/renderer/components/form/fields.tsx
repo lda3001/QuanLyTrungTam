@@ -362,7 +362,7 @@ export function FormSwitch<T extends FieldValues>({
       render={({ field, fieldState }) => (
         <Field label={label} error={fieldState.error?.message}>
           <Switch
-            // Kho dữ liệu dùng 0/1 (SQLite không có kiểu boolean)
+            // API biểu diễn cờ trạng thái bằng 0/1
             checked={Boolean(field.value)}
             onChange={(checked) => field.onChange(checked ? 1 : 0)}
             disabled={disabled}

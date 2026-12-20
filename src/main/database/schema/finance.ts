@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { bigint, index, int, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { timestamps } from './base'
 import { students } from './people'
 import { enrollments } from './enrollment'
@@ -10,24 +10,30 @@ import { users } from './auth'
  * Một phiếu gắn với một lần ghi danh (enrollment) để biết học viên đóng tiền
  * cho lớp nào. Công nợ KHÔNG lưu thành cột riêng mà luôn tính bằng
  * `enrollment_tuition.payable - SUM(payments.amount)` — tránh dữ liệu lệch nhau khi
- * sửa/xoá phiếu.
+ * sửa hoặc hủy phiếu.
  */
-export const payments = sqliteTable(
+export const payments = mysqlTable(
   'payments',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    studentId: integer('student_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    studentId: bigint('student_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => students.id),
-    enrollmentId: integer('enrollment_id').references(() => enrollments.id),
+    enrollmentId: bigint('enrollment_id', { mode: 'number', unsigned: true }).references(
+      () => enrollments.id
+    ),
     /** VND, số nguyên. Phiếu hoàn tiền lưu số dương + status = 'refunded' */
-    amount: integer('amount').notNull().default(0),
-    method: text('method').notNull().default('cash'),
-    status: text('status').notNull().default('paid'),
-    paidDate: text('paid_date').notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull().default(0),
+    method: varchar('method', { length: 32 }).notNull().default('cash'),
+    status: varchar('status', { length: 255 }).notNull().default('paid'),
+    paidDate: varchar('paid_date', { length: 255 }).notNull(),
     note: text('note'),
-    createdBy: integer('created_by').references(() => users.id),
+    createdBy: bigint('created_by', { mode: 'number', unsigned: true }).references(() => users.id),
+    cancelledBy: bigint('cancelled_by', { mode: 'number', unsigned: true }).references(() => users.id),
+    cancelledAt: bigint('cancelled_at', { mode: 'number' }),
+    cancelReason: varchar('cancel_reason', { length: 500 }),
+    statusBeforeCancel: varchar('status_before_cancel', { length: 255 }),
     ...timestamps
   },
   (t) => ({

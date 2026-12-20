@@ -7,7 +7,7 @@ import type { Permission } from '@shared/constants/permissions'
 
 interface Props {
   children: ReactNode
-  permission?: Permission
+  permission?: Permission | readonly Permission[]
 }
 
 /**
@@ -37,10 +37,11 @@ export function ProtectedRoute({ children, permission }: Props) {
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />
+    return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />
   }
 
-  if (permission && !can(permission)) {
+  const required = typeof permission === 'string' ? [permission] : permission
+  if (required && !required.every(can)) {
     return (
       <Result
         status="403"

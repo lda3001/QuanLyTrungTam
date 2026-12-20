@@ -1,3 +1,5 @@
+import { loadCalendar, planSessions, validateHours } from './session-plan'
+import { inScheduleTransaction } from '../database/connection'
 import { BaseRepository } from './base.repository'
 import { AppError } from '../utils/errors'
 import type { ClassSession, ClassSessionDetail } from '@shared/types/entities'
@@ -10,7 +12,7 @@ import type {
 
 const SESSION_COLUMNS = `
   cs.id, cs.class_id AS classId, cs.session_date AS sessionDate,
-  cs.start_time AS startTime, cs.end_time AS endTime, cs.room,
+  cs.start_time AS startTime, cs.end_time AS endTime, COALESCE(NULLIF(TRIM(cs.room),''),cl.room) room,
   cs.teacher_id AS teacherId, cs.topic, cs.status, cs.note,
   cs.created_at AS createdAt, cs.updated_at AS updatedAt, cs.deleted_at AS deletedAt,
   cl.name AS className, co.name AS courseName,
@@ -23,7 +25,7 @@ const SESSION_COLUMNS = `
       AND (
         e.status = 'studying'
         OR (
-          cl.status = 'finished'
+          cl.status IN ('finished','cancelled')
           AND (
             e.status = 'completed'
             OR EXISTS (
@@ -36,6 +38,11 @@ const SESSION_COLUMNS = `
         )
       )) AS totalStudents`
 
+type SessionSlot = Pick<
+  SessionInput,
+  'classId' | 'sessionDate' | 'startTime' | 'endTime' | 'room' | 'teacherId' | 'status'
+>
+
 export class SessionRepository extends BaseRepository<ClassSession> {
   protected readonly tableName = 'class_sessions'
   protected readonly selectColumns = `
@@ -47,9 +54,9 @@ export class SessionRepository extends BaseRepository<ClassSession> {
    * Lịch học theo khoảng ngày. Không phân trang: lịch tuần/tháng luôn bị chặn
    * bởi khoảng thời gian nên số dòng đã tự giới hạn.
    */
-  list(query: SessionQuery): ClassSessionDetail[] {
+  async list(query: SessionQuery): Promise<ClassSessionDetail[]> {
     const where: string[] = ['cs.deleted_at IS NULL']
-    const params: unknown[] = []
+    const params: (string | number)[] = []
 
     if (query.classId) {
       where.push('cs.class_id = ?')
@@ -73,52 +80,65 @@ export class SessionRepository extends BaseRepository<ClassSession> {
       params.push(query.status)
     }
 
-    return this.sqlite
-      .prepare(
-        `SELECT ${SESSION_COLUMNS}
+    return await this.queryRows<ClassSessionDetail>(
+      `SELECT ${SESSION_COLUMNS}
          FROM class_sessions cs
          JOIN classes cl ON cl.id = cs.class_id
          JOIN courses co ON co.id = cl.course_id
          LEFT JOIN teachers t ON t.id = cs.teacher_id
          LEFT JOIN teachers tc ON tc.id = cl.teacher_id
          WHERE ${where.join(' AND ')}
-         ORDER BY cs.session_date, cs.start_time`
-      )
-      .all(...(params as never[])) as ClassSessionDetail[]
+         ORDER BY cs.session_date, cs.start_time`,
+      ...params
+    )
   }
 
-  detail(id: number): ClassSessionDetail {
-    const row = this.sqlite
-      .prepare(
-        `SELECT ${SESSION_COLUMNS}
+  async detail(id: number): Promise<ClassSessionDetail> {
+    const row = await this.queryOne<ClassSessionDetail>(
+      `SELECT ${SESSION_COLUMNS}
          FROM class_sessions cs
          JOIN classes cl ON cl.id = cs.class_id
          JOIN courses co ON co.id = cl.course_id
          LEFT JOIN teachers t ON t.id = cs.teacher_id
          LEFT JOIN teachers tc ON tc.id = cl.teacher_id
-         WHERE cs.id = ? AND cs.deleted_at IS NULL`
-      )
-      .get(id) as ClassSessionDetail | undefined
+         WHERE cs.id = ? AND cs.deleted_at IS NULL`,
+      id
+    )
 
     if (!row) throw AppError.notFound('Buổi học')
     return row
   }
 
-  create(input: SessionInput): ClassSession {
-    if (input.startTime >= input.endTime) {
-      throw AppError.validation('Giờ kết thúc phải sau giờ bắt đầu.')
-    }
-    this.assertNoRoomConflict(input.room ?? null, input.sessionDate, input.startTime, input.endTime)
+  private async checkClass(classId: number): Promise<void> {
+    if (
+      !(await this.queryOne(
+        "SELECT 1 FROM classes WHERE id=? AND deleted_at IS NULL AND status <> 'cancelled'",
+        classId
+      ))
+    )
+      throw AppError.conflict('Lớp đã hủy hoặc không còn tồn tại.')
+  }
 
-    const now = Date.now()
-    const res = this.sqlite
-      .prepare(
+  override async softDelete(id: number): Promise<boolean> {
+    return inScheduleTransaction(async () => {
+      const current = await this.findByIdForUpdate(id)
+      if (!current) return false
+      await this.checkClass(current.classId)
+      await this.assertDeletable(id)
+      return super.softDelete(id)
+    })
+  }
+
+  async create(input: SessionInput): Promise<ClassSession> {
+    return inScheduleTransaction(async () => {
+      await this.assertSlotAvailable(input)
+
+      const now = Date.now()
+      const res = await this.execute(
         `INSERT INTO class_sessions
           (class_id, session_date, start_time, end_time, room, teacher_id, topic, status, note,
            created_at, updated_at, deleted_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)`
-      )
-      .run(
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)`,
         input.classId,
         input.sessionDate,
         input.startTime,
@@ -132,30 +152,24 @@ export class SessionRepository extends BaseRepository<ClassSession> {
         now
       )
 
-    return this.findByIdOrFail(Number(res.lastInsertRowid), 'Buổi học')
+      return this.findByIdOrFail(Number(res.insertId), 'Buổi học')
+    })
   }
 
-  update(id: number, input: SessionInput): ClassSession {
-    this.findByIdOrFail(id, 'Buổi học')
-    if (input.startTime >= input.endTime) {
-      throw AppError.validation('Giờ kết thúc phải sau giờ bắt đầu.')
-    }
-    this.assertNoRoomConflict(
-      input.room ?? null,
-      input.sessionDate,
-      input.startTime,
-      input.endTime,
-      id
-    )
+  async update(id: number, input: SessionInput): Promise<ClassSession> {
+    return inScheduleTransaction(async () => {
+      const current = await this.findByIdForUpdate(id)
+      if (!current) throw AppError.notFound('Buổi học')
+      await this.checkClass(current.classId)
+      await this.assertSlotAvailable(input, id)
 
-    this.sqlite
-      .prepare(
+      await this.execute(
         `UPDATE class_sessions SET
+           generated_from = IF(class_id = ?, generated_from, NULL),
            class_id = ?, session_date = ?, start_time = ?, end_time = ?, room = ?,
            teacher_id = ?, topic = ?, status = ?, note = ?, updated_at = ?
-         WHERE id = ? AND deleted_at IS NULL`
-      )
-      .run(
+         WHERE id = ? AND deleted_at IS NULL`,
+        input.classId,
         input.classId,
         input.sessionDate,
         input.startTime,
@@ -169,209 +183,162 @@ export class SessionRepository extends BaseRepository<ClassSession> {
         id
       )
 
-    return this.findByIdOrFail(id, 'Buổi học')
+      return this.findByIdOrFail(id, 'Buổi học')
+    })
   }
 
   /** Kéo–thả trên lịch: chỉ đổi ngày giờ, giữ nguyên các thông tin khác */
-  move(input: MoveSessionInput): ClassSession {
-    const current = this.findByIdOrFail(input.id, 'Buổi học')
+  async move(input: MoveSessionInput): Promise<ClassSession> {
+    const { id, sessionDate, startTime, endTime } = input
+    return inScheduleTransaction(async () => {
+      const current = await this.findByIdForUpdate(id)
+      if (!current) throw AppError.notFound('Buổi học')
+      if (current.status === 'done') {
+        throw AppError.conflict('Buổi học đã dạy xong, không thể dời lịch.')
+      }
+      await this.assertSlotAvailable({ ...current, sessionDate, startTime, endTime }, id)
 
-    if (current.status === 'done') {
-      throw AppError.conflict('Buổi học đã dạy xong, không thể dời lịch.')
-    }
-    if (input.startTime >= input.endTime) {
-      throw AppError.validation('Giờ kết thúc phải sau giờ bắt đầu.')
-    }
-    this.assertNoRoomConflict(
-      current.room,
-      input.sessionDate,
-      input.startTime,
-      input.endTime,
-      input.id
-    )
-
-    this.sqlite
-      .prepare(
+      await this.execute(
         `UPDATE class_sessions SET session_date = ?, start_time = ?, end_time = ?, updated_at = ?
-         WHERE id = ? AND deleted_at IS NULL`
+         WHERE id = ? AND deleted_at IS NULL`,
+        sessionDate,
+        startTime,
+        endTime,
+        Date.now(),
+        id
       )
-      .run(input.sessionDate, input.startTime, input.endTime, Date.now(), input.id)
 
-    return this.findByIdOrFail(input.id, 'Buổi học')
+      return this.findByIdOrFail(id, 'Buổi học')
+    })
   }
 
-  /**
-   * Hai lớp không thể dùng chung một phòng vào khung giờ chồng lấn.
-   * Điều kiện chồng lấn: start < otherEnd AND end > otherStart.
-   */
-  private assertNoRoomConflict(
-    room: string | null,
-    date: string,
-    startTime: string,
-    endTime: string,
-    excludeId?: number
-  ): void {
-    if (!room) return
-
-    const params: unknown[] = [room, date, endTime, startTime]
-    let exclude = ''
-    if (excludeId) {
-      exclude = 'AND id <> ?'
-      params.push(excludeId)
+  /** Hai buổi liền nhau được phép. Kiểm tra lớp, phòng, giáo viên và học viên nếu chồng giờ. */
+  private async assertSlotAvailable(
+    slot: SessionSlot,
+    excludeId: number | null = null
+  ): Promise<void> {
+    const { classId, sessionDate, startTime, endTime, status } = slot
+    validateHours(startTime, endTime)
+    await this.checkClass(classId)
+    if (status === 'cancelled') {
+      await this.execute(
+        `UPDATE classes SET planned_sessions = NULLIF((SELECT COUNT(*) FROM class_sessions
+        WHERE class_id=? AND deleted_at IS NULL),0) WHERE id=? AND planned_sessions IS NULL`,
+        classId,
+        classId
+      )
+      return
     }
 
-    const conflict = this.sqlite
-      .prepare(
-        `SELECT id FROM class_sessions
-         WHERE deleted_at IS NULL AND status <> 'cancelled'
-           AND room = ? AND session_date = ?
-           AND start_time < ? AND end_time > ?
-           ${exclude}
-         LIMIT 1`
-      )
-      .get(...(params as never[])) as { id: number } | undefined
+    const cls = await this.queryOne<{ teacherId: number | null; room: string | null }>(
+      'SELECT teacher_id teacherId,room FROM classes WHERE id=?',
+      classId
+    )
+    const calendar = await loadCalendar(
+      classId,
+      sessionDate,
+      sessionDate,
+      new Set(excludeId ? [excludeId] : [])
+    )
+    const issues = calendar.conflicts(
+      { sessionDate, startTime, endTime, room: slot.room?.trim() || cls?.room || null },
+      slot.teacherId ?? cls?.teacherId ?? null
+    )
+    if (issues.length)
+      throw AppError.conflict('Trùng lịch ngày ' + sessionDate + ' · ' + issues.join('; '))
+  }
 
+  /** Đổi giáo viên của lớp cũng đổi người dạy ở các buổi theo phân công mặc định. */
+  async assertClassTeacherAvailable(classId: number, teacherId: number): Promise<void> {
+    const conflict = await this.queryOne<
+      Pick<ClassSession, 'sessionDate' | 'startTime' | 'endTime'>
+    >(
+      `SELECT cs.session_date AS sessionDate, cs.start_time AS startTime, cs.end_time AS endTime
+         FROM class_sessions cs
+         JOIN class_sessions other ON other.session_date = cs.session_date
+          AND other.start_time < cs.end_time AND other.end_time > cs.start_time
+          AND other.id <> cs.id AND other.deleted_at IS NULL AND other.status <> 'cancelled'
+         JOIN classes cl ON cl.id = other.class_id AND cl.deleted_at IS NULL
+        WHERE cs.class_id = ? AND cs.teacher_id IS NULL
+          AND cs.deleted_at IS NULL AND cs.status = 'scheduled'
+          AND COALESCE(other.teacher_id, IF(other.class_id = cs.class_id, ?, cl.teacher_id)) = ?
+        ORDER BY cs.session_date, cs.start_time
+        LIMIT 1`,
+      classId,
+      teacherId,
+      teacherId
+    )
     if (conflict) {
-      throw AppError.conflict(`Phòng ${room} đã có lớp khác trong khung giờ này.`)
+      const { sessionDate, startTime, endTime } = conflict
+      throw AppError.conflict(
+        `Giáo viên đã có buổi học trùng khung giờ ${startTime}–${endTime} ngày ${sessionDate}.`
+      )
     }
   }
 
-  assertDeletable(id: number): void {
-    const row = this.sqlite
-      .prepare(`SELECT COUNT(*) AS c FROM attendance WHERE session_id = ? AND deleted_at IS NULL`)
-      .get(id) as { c: number }
+  async assertDeletable(id: number): Promise<void> {
+    const row = (await this.queryOne(
+      `SELECT COUNT(*) AS c FROM attendance WHERE session_id = ? AND deleted_at IS NULL`,
+      id
+    )) as { c: number }
 
     if (row.c > 0) {
       throw AppError.conflict('Buổi học đã có dữ liệu điểm danh, không thể xoá.')
     }
   }
 
-  /**
-   * Sinh các buổi học từ khung giờ hằng tuần của lớp, trải từ ngày bắt đầu tới
-   * ngày kết thúc, dừng khi đủ số buổi của khoá học.
-   */
-  generate(input: GenerateSessionsInput): number {
-    return this.transaction(() => {
-      const cls = this.sqlite
-        .prepare(
-          `SELECT cl.id, cl.start_date AS startDate, cl.end_date AS endDate,
-                  cl.room, cl.teacher_id AS teacherId, co.total_sessions AS totalSessions
-           FROM classes cl JOIN courses co ON co.id = cl.course_id
-           WHERE cl.id = ? AND cl.deleted_at IS NULL`
+  async preview(input: GenerateSessionsInput) {
+    return (await planSessions(input)).preview
+  }
+
+  async generate(input: GenerateSessionsInput): Promise<number> {
+    return inScheduleTransaction(async () => {
+      const { preview, teacherId, replaced } = await planSessions(input, true)
+      if (
+        (input.version !== undefined || input.choices?.length) &&
+        input.version !== preview.version
+      )
+        throw AppError.conflict('Lịch đã thay đổi. Hãy tải lại lịch dự kiến trước khi lưu.')
+      const blocked = preview.rows.find((r) => r.conflicts.length)
+      if (blocked)
+        throw AppError.conflict(
+          'Trùng lịch ngày ' + blocked.original.sessionDate + ' · ' + blocked.conflicts.join('; ')
         )
-        .get(input.classId) as
-        | {
-            id: number
-            startDate: string | null
-            endDate: string | null
-            room: string | null
-            teacherId: number | null
-            totalSessions: number
-          }
-        | undefined
-
-      if (!cls) throw AppError.notFound('Lớp học')
-      if (!cls.startDate) throw AppError.validation('Lớp chưa có ngày bắt đầu.')
-
-      const schedules = this.sqlite
-        .prepare(
-          `SELECT weekday, start_time AS startTime, end_time AS endTime, room
-           FROM class_schedules WHERE class_id = ? AND deleted_at IS NULL
-           ORDER BY weekday`
+      const slots = preview.rows
+        .flatMap((r) => (r.slot ? [{ ...r.slot, generatedFrom: r.key }] : []))
+        .sort(
+          (a, b) =>
+            a.sessionDate.localeCompare(b.sessionDate) || a.startTime.localeCompare(b.startTime)
         )
-        .all(input.classId) as {
-        weekday: number
-        startTime: string
-        endTime: string
-        room: string | null
-      }[]
-
-      if (schedules.length === 0) {
-        throw AppError.validation('Lớp chưa khai báo khung giờ học hằng tuần.')
-      }
-
+      if (!slots.length) return 0
       const now = Date.now()
-
-      if (input.replaceExisting) {
-        // Chỉ xoá buổi CHƯA điểm danh — dữ liệu điểm danh là bằng chứng, không được mất
-        this.sqlite
-          .prepare(
-            `UPDATE class_sessions SET deleted_at = ?, updated_at = ?
-             WHERE class_id = ? AND deleted_at IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM attendance a WHERE a.session_id = class_sessions.id AND a.deleted_at IS NULL
-               )`
-          )
-          .run(now, now, input.classId)
+      for (const id of replaced)
+        await this.execute(
+          'UPDATE class_sessions SET deleted_at=?,updated_at=? WHERE id=?',
+          now,
+          now,
+          id
+        )
+      for (const [index, s] of slots.entries()) {
+        await this.execute(
+          `INSERT INTO class_sessions
+          (class_id,generated_from,session_date,start_time,end_time,room,teacher_id,topic,status,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,'scheduled',?,?)`,
+          input.classId,
+          s.generatedFrom,
+          s.sessionDate,
+          s.startTime,
+          s.endTime,
+          s.room,
+          teacherId,
+          'Buổi ' + (preview.existing + index + 1),
+          now,
+          now
+        )
       }
-
-      const existing = new Set(
-        (
-          this.sqlite
-            .prepare(
-              `SELECT session_date AS d, start_time AS t FROM class_sessions
-               WHERE class_id = ? AND deleted_at IS NULL`
-            )
-            .all(input.classId) as { d: string; t: string }[]
-        ).map((r) => `${r.d}|${r.t}`)
-      )
-
-      const insert = this.sqlite.prepare(
-        `INSERT INTO class_sessions
-          (class_id, session_date, start_time, end_time, room, teacher_id, topic, status, note,
-           created_at, updated_at, deleted_at)
-         VALUES (?,?,?,?,?,?,?,'scheduled',NULL,?,?,NULL)`
-      )
-
-      const target = cls.totalSessions > 0 ? cls.totalSessions : 999
-      const hardStop = cls.endDate ? new Date(`${cls.endDate}T00:00:00`) : null
-      const cursor = new Date(`${cls.startDate}T00:00:00`)
-      const todayCut = new Date(cursor)
-      todayCut.setFullYear(todayCut.getFullYear() + 2) // chốt an toàn: tối đa 2 năm
-
-      let created = 0
-      let index = existing.size
-
-      while (index < target && cursor <= todayCut) {
-        if (hardStop && cursor > hardStop) break
-
-        const weekday = cursor.getDay()
-        const matched = schedules.filter((s) => s.weekday === weekday)
-
-        for (const s of matched) {
-          if (index >= target) break
-          const dateStr = formatDate(cursor)
-          const key = `${dateStr}|${s.startTime}`
-          if (existing.has(key)) continue
-
-          insert.run(
-            input.classId,
-            dateStr,
-            s.startTime,
-            s.endTime,
-            s.room ?? cls.room,
-            cls.teacherId,
-            `Buổi ${index + 1}`,
-            now,
-            now
-          )
-          existing.add(key)
-          created++
-          index++
-        }
-
-        cursor.setDate(cursor.getDate() + 1)
-      }
-
-      return created
+      return slots.length
     })
   }
-}
-
-function formatDate(d: Date): string {
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${m}-${day}`
 }
 
 export const sessionRepository = new SessionRepository()

@@ -40,7 +40,7 @@ export const paymentService = {
   create: (i: PaymentInput): Promise<PaymentDetail> => call(api().payments.create(i)),
   update: (id: number, i: PaymentInput): Promise<PaymentDetail> =>
     call(api().payments.update(id, i)),
-  remove: (id: number): Promise<boolean> => call(api().payments.remove(id)),
+  cancel: (id: number, reason: string, updatedAt: number): Promise<boolean> => call(api().payments.cancel(id, reason, updatedAt)),
   debts: (q: DebtQuery): Promise<PageResult<DebtRow>> => call(api().payments.debts(q)),
   receipt: (id: number): Promise<ReceiptData> => call(api().payments.receipt(id)),
   studentEnrollments: (id: number): Promise<EnrollmentDetail[]> =>

@@ -122,7 +122,8 @@ export const PaymentStatus = {
   UNPAID: 'unpaid',
   PARTIAL: 'partial',
   PAID: 'paid',
-  REFUNDED: 'refunded'
+  REFUNDED: 'refunded',
+  CANCELLED: 'cancelled'
 } as const
 export type PaymentStatus = (typeof PaymentStatus)[keyof typeof PaymentStatus]
 
@@ -130,14 +131,16 @@ export const PaymentStatusLabel: Record<PaymentStatus, string> = {
   unpaid: 'Chưa đóng',
   partial: 'Đóng một phần',
   paid: 'Đã đóng',
-  refunded: 'Đã hoàn tiền'
+  refunded: 'Đã hoàn tiền',
+  cancelled: 'Đã hủy'
 }
 
 export const PaymentStatusColor: Record<PaymentStatus, string> = {
   unpaid: 'red',
   partial: 'orange',
   paid: 'green',
-  refunded: 'purple'
+  refunded: 'purple',
+  cancelled: 'red'
 }
 
 export const PaymentMethod = {

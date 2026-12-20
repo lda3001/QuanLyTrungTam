@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AppApi } from '@shared/ipc/api'
 import type { IpcResult } from '@shared/types/common'
+import type { ZaloStickerQuery } from '@shared/types/zalo-chat'
 
 export class ApiError extends Error {
   constructor(
@@ -15,20 +16,23 @@ export class ApiError extends Error {
 
 export async function call<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise
-  if (!result?.ok)
+  if (result?.ok === true) return result.data
+
+  // Proxy và máy chủ cũ có thể trả HTML, kể cả khi HTTP báo thành công.
+  const error = result?.error
+  if (typeof error?.code !== 'string' || typeof error.message !== 'string')
     throw new ApiError(
-      result?.error.code ?? 'UNKNOWN',
-      result?.error.message ?? 'Không nhận được phản hồi từ máy chủ.',
-      result?.error.details
+      'UNKNOWN',
+      'Máy chủ trả về phản hồi không hợp lệ. Hãy kiểm tra phiên bản máy chủ và tải lại trang.'
     )
-  return result.data
+  throw new ApiError(error.code, error.message, error.details)
 }
 
 const client = axios.create({ baseURL: '/api', withCredentials: true })
 type Config = { method: string; url: string; data?: unknown; params?: unknown }
 
 function endpoint(group: string, action: string, args: unknown[]): Config {
-  const [a, b] = args
+  const [a, b, c, d] = args
   const id = Number(a)
   const base: Record<string, string> = {
     students: '/students',
@@ -59,12 +63,42 @@ function endpoint(group: string, action: string, args: unknown[]): Config {
     if (action === 'remove') return { method: 'delete', url: `${base[group]}/${id}` }
   }
   const routes: Record<string, Config> = {
+    'zalo.status': { method: 'get', url: '/zalo/status' },
+    'zalo.inbox': { method: 'get', url: '/zalo/inbox', params: a },
+    'zalo.startQr': { method: 'post', url: '/zalo/qr' },
+    'zalo.qrStatus': { method: 'get', url: '/zalo/qr' },
+    'zalo.disconnect': { method: 'post', url: '/zalo/disconnect' },
     'students.bulkRemove': { method: 'post', url: '/students/bulk-delete', data: { ids: a } },
     'students.options': { method: 'get', url: '/students/options', params: { keyword: a } },
     'students.schoolClasses': { method: 'get', url: '/students/school-classes' },
     'students.importRows': { method: 'post', url: '/students/import', data: { rows: a } },
     'students.classes': { method: 'get', url: `/students/${id}/classes` },
     'students.payments': { method: 'get', url: `/students/${id}/payments` },
+    'students.zaloResolve': {
+      method: 'get', url: `/students/${id}/zalo`, params: { recipient: b }
+    },
+    'students.zaloProfile': {
+      method: 'get', url: `/students/${id}/zalo/profile`,
+      params: { recipient: b, contactId: c }
+    },
+    'students.zaloHistory': {
+      method: 'get', url: `/students/${id}/zalo/messages`,
+      params: { recipient: b, conversationId: c, page: d }
+    },
+    'students.zaloSend': {
+      method: 'post', url: `/students/${id}/zalo/messages`, data: { recipient: b, input: c }
+    },
+    'students.zaloStickers': {
+      method: 'get', url: `/students/${id}/zalo/stickers`,
+      params: { ...(c as ZaloStickerQuery), recipient: b }
+    },
+    'students.zaloFriendStatus': {
+      method: 'get', url: `/students/${id}/zalo/friend-request`,
+      params: { recipient: b, contactId: c }
+    },
+    'students.zaloFriendInvite': {
+      method: 'post', url: `/students/${id}/zalo/friend-request`, data: { recipient: b, input: c }
+    },
     'teachers.options': { method: 'get', url: '/teachers/options' },
     'courses.options': { method: 'get', url: '/courses/options' },
     'classes.options': {
@@ -72,6 +106,7 @@ function endpoint(group: string, action: string, args: unknown[]): Config {
       url: '/classes/options',
       params: { includeFinished: a }
     },
+    'classes.settlement': { method: b ? 'post' : 'get', url: `/classes/${id}/settlement`, data: b },
     'classes.students': { method: 'get', url: `/classes/${id}/students` },
     'classes.availableStudents': {
       method: 'get',
@@ -99,6 +134,10 @@ function endpoint(group: string, action: string, args: unknown[]): Config {
       url: `/sessions/${(a as { id?: number } | undefined)?.id ?? 0}/move`,
       data: a
     },
+    'rooms.list': { method: 'get', url: '/rooms' },
+    'rooms.save': { method: 'post', url: '/rooms', data: a },
+    'rooms.bookings': { method: 'get', url: '/rooms/bookings', params: { from:a, to:b } },
+    'sessions.preview': { method: 'post', url: '/sessions/preview', data: a },
     'sessions.generate': { method: 'post', url: '/sessions/generate', data: a },
     'attendance.bySession': { method: 'get', url: `/attendance/session/${id}` },
     'attendance.mark': { method: 'post', url: '/attendance/mark', data: a },
@@ -106,8 +145,12 @@ function endpoint(group: string, action: string, args: unknown[]): Config {
     'attendance.history': { method: 'get', url: '/attendance/history', params: a },
     'attendance.grid': { method: 'get', url: '/attendance/grid', params: a },
     'attendance.studentSummary': { method: 'get', url: `/attendance/student/${id}/summary` },
+     'payments.cancel': { method: 'post', url: `/payments/${id}/cancel`, data: { reason: b, updatedAt: c } },
     'payments.debts': { method: 'get', url: '/payments/debts', params: a },
     'payments.receipt': { method: 'get', url: `/payments/${id}/receipt` },
+    'payments.prepareTuitionNotice': { method: 'post', url: '/payments/tuition-notice', data: a },
+    'payments.sepayEvents': { method: 'get', url: '/payments/sepay-events', params: { reviewOnly: a } },
+    'payments.resolveSepay': { method: 'post', url: '/payments/sepay-events/resolve', data: a },
     'payments.studentEnrollments': {
       method: 'get',
       url: '/payments/student-enrollments',

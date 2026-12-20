@@ -24,7 +24,6 @@ import {
   EditOutlined,
   FileExcelOutlined,
   ForkOutlined,
-  ThunderboltOutlined,
   UserAddOutlined,
   UsergroupAddOutlined
 } from '@ant-design/icons'
@@ -33,6 +32,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ResizableTable } from '@/components/common/ResizableTable'
 import { Can, PageSkeleton, SearchInput, StatusTag } from '@/components/common'
+import { roomKey,roomStatuses } from '@shared/types/rooms'
+import { useRooms } from '../rooms/RoomPicker'
+import { GenerateSessions } from './GenerateSessions'
+import { ClassSettlement } from './ClassSettlement'
 import { EnrollModal } from './EnrollModal'
 import { EnrollImportModal } from './EnrollImportModal'
 import { ContinueClassModal } from './ContinueClassModal'
@@ -71,6 +74,7 @@ export default function ClassDetailPage() {
   const [editingEnrollment, setEditingEnrollment] = useState<EnrollmentDetail | null>(null)
   const [editedEnrollDate, setEditedEnrollDate] = useState('')
 
+  const {data:rooms=[]}=useRooms(can(PERMISSIONS.SCHEDULE_VIEW))
   const classQuery = useQuery({
     queryKey: ['class', classId],
     queryFn: () => classService.get(classId),
@@ -118,17 +122,6 @@ export default function ClassDetailPage() {
     onError: (err) => notify.error(err)
   })
 
-  const generateMutation = useMutation({
-    mutationFn: (replaceExisting: boolean) =>
-      scheduleService.generate({ classId, replaceExisting }),
-    onSuccess: (count) => {
-      notify.success(count > 0 ? `Đã tạo ${count} buổi học.` : 'Không có buổi nào cần tạo thêm.')
-      void queryClient.invalidateQueries({ queryKey: ['class-sessions', classId] })
-      void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-    },
-    onError: (err) => notify.error(err)
-  })
-
   const students = studentsQuery.data ?? []
   const filteredStudents = useMemo(() => {
     const keyword = studentKeyword.trim().normalize('NFC').toLocaleLowerCase('vi-VN')
@@ -158,6 +151,15 @@ export default function ClassDetailPage() {
 
   const classroom = classQuery.data
   const sessions = sessionsQuery.data ?? []
+  const roomWarnings = new Set<string>()
+  for(const session of sessions) {
+    if(session.status!=='scheduled') continue
+    const room=rooms.find(r=>roomKey(r.code)===roomKey(session.room))
+    if(!room)continue
+    if(room.status!=='active')roomWarnings.add(room.code+' · '+roomStatuses[room.status])
+    if(room.capacity&&students.filter(s=>s.status==='studying'&&s.enrollDate<=session.sessionDate).length>room.capacity)
+      roomWarnings.add(room.code+' · Vượt sức chứa '+room.capacity+' chỗ')
+  }
   const remainingSlots = Math.max(0, classroom.maxStudents - students.length)
 
   const totalPayable = students.reduce((s, e) => s + e.payableAmount, 0)
@@ -246,37 +248,38 @@ export default function ClassDetailPage() {
       key: 'actions',
       width: 100,
       align: 'center' as const,
-      render: (_: unknown, row: EnrollmentDetail) => (
-        <Space size={2}>
-          <Can permission={PERMISSIONS.CLASS_UPDATE_ENROLLMENT}>
-            <Button
-              type="text"
-              icon={<EditOutlined />}
-              title="Sửa ngày ghi danh"
-              onClick={(event) => {
-                event.stopPropagation()
-                setEditingEnrollment(row)
-                setEditedEnrollDate(row.enrollDate)
-              }}
-            />
-          </Can>
-          <Can permission={PERMISSIONS.CLASS_ENROLL}>
-            <Button
-              type="text"
-              danger
-              icon={<DeleteOutlined />}
-              onClick={(event) => {
-                event.stopPropagation()
-                notify.confirmDelete({
-                  title: 'Gỡ khỏi lớp',
-                  content: `Gỡ học viên "${row.studentName}" khỏi lớp này?`,
-                  onOk: () => unenrollMutation.mutateAsync(row.id)
-                })
-              }}
-            />
-          </Can>
-        </Space>
-      )
+      render: (_: unknown, row: EnrollmentDetail) =>
+        classroom.status === 'cancelled' ? null : (
+          <Space size={2}>
+            <Can permission={PERMISSIONS.CLASS_UPDATE_ENROLLMENT}>
+              <Button
+                type="text"
+                icon={<EditOutlined />}
+                title="Sửa ngày ghi danh"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setEditingEnrollment(row)
+                  setEditedEnrollDate(row.enrollDate)
+                }}
+              />
+            </Can>
+            <Can permission={PERMISSIONS.CLASS_ENROLL}>
+              <Button
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  notify.confirmDelete({
+                    title: 'Gỡ khỏi lớp',
+                    content: `Gỡ học viên "${row.studentName}" khỏi lớp này?`,
+                    onOk: () => unenrollMutation.mutateAsync(row.id)
+                  })
+                }}
+              />
+            </Can>
+          </Space>
+        )
     }
   ]
 
@@ -347,51 +350,49 @@ export default function ClassDetailPage() {
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/classes')}>
               Quay lại
             </Button>
-            <Can permission={PERMISSIONS.CLASS_CREATE}>
-              <Button icon={<ForkOutlined />} onClick={() => setContinueOpen(true)}>
-                Mở lớp tiếp tục
-              </Button>
-            </Can>
-            <Can permission={PERMISSIONS.SCHEDULE_MANAGE}>
-              <Button
-                icon={<ThunderboltOutlined />}
-                loading={generateMutation.isPending}
-                onClick={() =>
-                  notify.confirm({
-                    title: 'Sinh buổi học tự động',
-                    content:
-                      'Hệ thống sẽ tạo các buổi học từ khung giờ hằng tuần, bắt đầu từ ngày khai giảng cho tới khi đủ số buổi của khoá. Các buổi đã có sẽ được giữ nguyên.',
-                    okText: 'Sinh buổi học',
-                    onOk: () => generateMutation.mutateAsync(false)
-                  })
-                }
-              >
-                Sinh buổi học
-              </Button>
-            </Can>
-            <Can permission={PERMISSIONS.CLASS_ENROLL}>
-              <Button
-                icon={<FileExcelOutlined />}
-                disabled={remainingSlots === 0}
-                onClick={() => setEnrollImportOpen(true)}
-              >
-                Nhập Excel
-              </Button>
-            </Can>
-            <Can permission={PERMISSIONS.CLASS_ENROLL}>
-              <Button
-                type="primary"
-                icon={<UserAddOutlined />}
-                disabled={remainingSlots === 0}
-                onClick={() => setEnrollOpen(true)}
-              >
-                Xếp học viên
-              </Button>
-            </Can>
+            {classroom.status !== 'finished' && can(PERMISSIONS.PAYMENT_VIEW) && (
+              <ClassSettlement
+                classId={classId}
+                name={classroom.name}
+                cancelled={classroom.status === 'cancelled'}
+              />
+            )}
+            {classroom.status !== 'cancelled' && (
+              <>
+                <Can permission={PERMISSIONS.CLASS_CREATE}>
+                  <Button icon={<ForkOutlined />} onClick={() => setContinueOpen(true)}>
+                    Mở lớp tiếp tục
+                  </Button>
+                </Can>
+                <Can permission={PERMISSIONS.SCHEDULE_MANAGE}>
+                  <GenerateSessions classId={classId} name={classroom.name} />
+                </Can>
+                <Can permission={PERMISSIONS.CLASS_ENROLL}>
+                  <Button
+                    icon={<FileExcelOutlined />}
+                    disabled={remainingSlots === 0}
+                    onClick={() => setEnrollImportOpen(true)}
+                  >
+                    Nhập Excel
+                  </Button>
+                </Can>
+                <Can permission={PERMISSIONS.CLASS_ENROLL}>
+                  <Button
+                    type="primary"
+                    icon={<UserAddOutlined />}
+                    disabled={remainingSlots === 0}
+                    onClick={() => setEnrollOpen(true)}
+                  >
+                    Xếp học viên
+                  </Button>
+                </Can>
+              </>
+            )}
           </>
         }
       />
 
+      {!!roomWarnings.size && <Alert type="warning" showIcon style={{marginBottom:16}} message="Cần kiểm tra phòng đã xếp" description={[...roomWarnings].join(' • ')} />}
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8}>
           <Card title="Thông tin lớp">

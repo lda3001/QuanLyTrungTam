@@ -1,21 +1,34 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { bigint, index, int, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import type { AnyMySqlColumn } from 'drizzle-orm/mysql-core'
 import { timestamps } from './base'
 import { teachers } from './people'
 
+export const rooms = mysqlTable('rooms', {
+  id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+  roomKey: varchar('room_key', { length: 255 }).notNull().unique(),
+  code: varchar('code', { length: 255 }).notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  location: varchar('location', { length: 255 }).notNull().default(''),
+  capacity: int('capacity'),
+  equipment: text('equipment'),
+  note: text('note'),
+  status: varchar('status', { length: 20 }).notNull().default('active'),
+  ...timestamps
+})
+
 /** Khoá học (chương trình đào tạo) */
-export const courses = sqliteTable(
+export const courses = mysqlTable(
   'courses',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
     description: text('description'),
     /** Đơn vị VND, số nguyên — không dùng float để tránh sai số tiền tệ */
-    tuitionFee: integer('tuition_fee').notNull().default(0),
-    durationHours: integer('duration_hours').notNull().default(0),
-    totalSessions: integer('total_sessions').notNull().default(0),
-    status: text('status').notNull().default('active'),
+    tuitionFee: bigint('tuition_fee', { mode: 'number' }).notNull().default(0),
+    durationHours: int('duration_hours').notNull().default(0),
+    totalSessions: int('total_sessions').notNull().default(0),
+    status: varchar('status', { length: 255 }).notNull().default('active'),
     ...timestamps
   },
   (t) => ({
@@ -26,27 +39,32 @@ export const courses = sqliteTable(
 )
 
 /** Lớp học — một lần mở của khoá học */
-export const classes = sqliteTable(
+export const classes = mysqlTable(
   'classes',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
-    courseId: integer('course_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    courseId: bigint('course_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => courses.id),
-    teacherId: integer('teacher_id').references(() => teachers.id),
+    teacherId: bigint('teacher_id', { mode: 'number', unsigned: true }).references(
+      () => teachers.id
+    ),
     room: text('room'),
-    startDate: text('start_date'),
-    endDate: text('end_date'),
-    maxStudents: integer('max_students').notNull().default(30),
+    startDate: varchar('start_date', { length: 32 }),
+    endDate: varchar('end_date', { length: 32 }),
+    maxStudents: int('max_students').notNull().default(30),
+    plannedSessions: int('planned_sessions'),
     /** Học phí chốt riêng cho lần mở lớp này; không đổi khi sửa giá khóa học. */
-    tuitionFee: integer('tuition_fee'),
+    tuitionFee: bigint('tuition_fee', { mode: 'number' }),
     /** Năm học/giai đoạn vận hành, ví dụ 2026–2027. */
-    academicYear: text('academic_year'),
+    academicYear: varchar('academic_year', { length: 255 }),
     /** Lớp liền trước trong chuỗi học tiếp qua các năm. */
-    previousClassId: integer('previous_class_id').references((): AnySQLiteColumn => classes.id),
-    status: text('status').notNull().default('planned'),
+    previousClassId: bigint('previous_class_id', { mode: 'number', unsigned: true }).references(
+      (): AnyMySqlColumn => classes.id
+    ),
+    status: varchar('status', { length: 255 }).notNull().default('planned'),
     note: text('note'),
     ...timestamps
   },
@@ -66,17 +84,17 @@ export const classes = sqliteTable(
  * Ví dụ: lớp IELTS-01 học Thứ 2 & Thứ 4, 18:00–20:00.
  * Đây là "công thức"; bảng class_sessions bên dưới là các buổi đã quy ra ngày.
  */
-export const classSchedules = sqliteTable(
+export const classSchedules = mysqlTable(
   'class_schedules',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    classId: integer('class_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    classId: bigint('class_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => classes.id, { onDelete: 'cascade' }),
     /** 0 = Chủ nhật ... 6 = Thứ bảy */
-    weekday: integer('weekday').notNull(),
-    startTime: text('start_time').notNull(),
-    endTime: text('end_time').notNull(),
+    weekday: int('weekday').notNull(),
+    startTime: varchar('start_time', { length: 32 }).notNull(),
+    endTime: varchar('end_time', { length: 32 }).notNull(),
     room: text('room'),
     ...timestamps
   },
@@ -87,22 +105,26 @@ export const classSchedules = sqliteTable(
 )
 
 /** Buổi học cụ thể — đơn vị dùng để điểm danh và hiển thị trên lịch */
-export const classSessions = sqliteTable(
+export const classSessions = mysqlTable(
   'class_sessions',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    classId: integer('class_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    classId: bigint('class_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => classes.id, { onDelete: 'cascade' }),
     /** 'YYYY-MM-DD' */
-    sessionDate: text('session_date').notNull(),
-    startTime: text('start_time').notNull(),
-    endTime: text('end_time').notNull(),
+    sessionDate: varchar('session_date', { length: 255 }).notNull(),
+    // Giữ khung gốc khi đổi giờ hoặc dời ngày để lần sinh tiếp theo không tạo lại.
+    generatedFrom: varchar('generated_from', { length: 64 }),
+    startTime: varchar('start_time', { length: 32 }).notNull(),
+    endTime: varchar('end_time', { length: 32 }).notNull(),
     room: text('room'),
     /** Cho phép giáo viên dạy thay ở buổi lẻ */
-    teacherId: integer('teacher_id').references(() => teachers.id),
+    teacherId: bigint('teacher_id', { mode: 'number', unsigned: true }).references(
+      () => teachers.id
+    ),
     topic: text('topic'),
-    status: text('status').notNull().default('scheduled'),
+    status: varchar('status', { length: 255 }).notNull().default('scheduled'),
     note: text('note'),
     ...timestamps
   },

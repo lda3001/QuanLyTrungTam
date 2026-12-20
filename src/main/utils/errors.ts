@@ -41,15 +41,15 @@ export class AppError extends Error {
   }
 }
 
-/** Dịch lỗi kỹ thuật của SQLite sang thông báo người dùng đọc được */
+/** Dịch lỗi ràng buộc MySQL sang mã lỗi nghiệp vụ. */
 export function toIpcError(err: unknown): IpcResult<never> {
   if (err instanceof AppError) {
     return { ok: false, error: { code: err.code, message: err.message, details: err.details } }
   }
 
-  const message = err instanceof Error ? err.message : String(err)
+  const code = (err as { code?: string } | null)?.code
 
-  if (message.includes('UNIQUE constraint failed')) {
+  if (code === 'ER_DUP_ENTRY') {
     return {
       ok: false,
       error: {
@@ -58,7 +58,7 @@ export function toIpcError(err: unknown): IpcResult<never> {
       }
     }
   }
-  if (message.includes('FOREIGN KEY constraint failed')) {
+  if (code === 'ER_NO_REFERENCED_ROW_2' || code === 'ER_ROW_IS_REFERENCED_2') {
     return {
       ok: false,
       error: {

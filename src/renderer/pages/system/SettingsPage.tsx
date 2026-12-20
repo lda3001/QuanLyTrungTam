@@ -303,7 +303,7 @@ export default function SettingsPage() {
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="Phiên bản">{appInfo?.version ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Nền tảng">{appInfo?.platform ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="Tệp dữ liệu">
+              <Descriptions.Item label="Cơ sở dữ liệu">
                 <Typography.Text copyable style={{ fontSize: 12, wordBreak: 'break-all' }}>
                   {appInfo?.dbPath ?? '—'}
                 </Typography.Text>
@@ -315,7 +315,7 @@ export default function SettingsPage() {
               showIcon
               style={{ marginTop: 12 }}
               message="Sao lưu dữ liệu"
-              description="Toàn bộ dữ liệu nằm trong tệp trên. Hãy sao chép tệp này định kỳ sang ổ đĩa khác để phòng hỏng máy."
+              description="Sao lưu định kỳ cơ sở dữ liệu MySQL trên máy chủ và kiểm tra khả năng khôi phục."
             />
           </Card>
         </Col>

@@ -1,0 +1,62 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1795208763352,
+      "tag": "0000_mysql_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1795435971046,
+      "tag": "0001_zalo_direct",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1795537964781,
+      "tag": "0002_sepay_tuition",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1797518301152,
+      "tag": "0003_sepay_resolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1797649101106,
+      "tag": "0004_class_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1797663942801,
+      "tag": "0005_cancel_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1797674763591,
+      "tag": "0006_schedule_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1797700300357,
+      "tag": "0007_rooms",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,17 +1,6 @@
-import type Database from 'better-sqlite3'
+import type { DatabaseSync } from 'node:sqlite'
 
-/**
- * Migration chạy lúc khởi động ứng dụng.
- *
- * Vì sao không dùng thẳng thư mục /drizzle do drizzle-kit sinh ra?
- * Ứng dụng desktop được đóng gói vào asar — đọc file SQL từ trong gói dễ hỏng
- * khi đổi cấu hình đóng gói. Nhúng DDL thành mã nguồn thì bản build luôn tự
- * chứa đủ, không bao giờ thiếu file. drizzle-kit vẫn hữu ích để đối chiếu
- * schema (`npm run db:generate`).
- *
- * Cơ chế: dùng PRAGMA user_version của SQLite làm số phiên bản schema.
- * Mỗi migration chỉ chạy đúng một lần, trong một transaction.
- */
+/** Các migration SQLite cũ, chỉ áp dụng trên bản sao dùng để nhập dữ liệu. */
 
 interface Migration {
   version: number
@@ -400,8 +389,11 @@ const MIGRATIONS: Migration[] = [
   }
 ]
 
-export function runMigrations(sqlite: Database.Database): void {
-  const current = sqlite.pragma('user_version', { simple: true }) as number
+export function migrateLegacySqlite(sqlite: DatabaseSync): void {
+  const current = Number(sqlite.prepare('PRAGMA user_version').get()?.user_version)
+  if (!Number.isInteger(current) || current < 1 || current > MIGRATIONS.length) {
+    throw new Error('Phiên bản schema SQLite ngoài phạm vi hỗ trợ (v1–v5).')
+  }
   const pending = MIGRATIONS.filter((m) => m.version > current).sort(
     (a, b) => a.version - b.version
   )
@@ -409,12 +401,16 @@ export function runMigrations(sqlite: Database.Database): void {
   if (pending.length === 0) return
 
   for (const migration of pending) {
-    const apply = sqlite.transaction(() => {
+    sqlite.exec('BEGIN')
+    try {
       for (const stmt of migration.statements) sqlite.exec(stmt)
       // PRAGMA không nhận tham số bind — số phiên bản lấy từ hằng số nội bộ nên an toàn
-      sqlite.pragma(`user_version = ${migration.version}`)
-    })
-    apply()
+      sqlite.exec(`PRAGMA user_version = ${migration.version}`)
+      sqlite.exec('COMMIT')
+    } catch (error) {
+      sqlite.exec('ROLLBACK')
+      throw error
+    }
     console.info(`[db] Đã áp dụng migration v${migration.version} — ${migration.name}`)
   }
 }

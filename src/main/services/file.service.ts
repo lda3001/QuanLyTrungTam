@@ -90,7 +90,7 @@ export class FileService {
     }
 
     await workbook.xlsx.writeFile(filePath)
-    audit('export', 'files', null, `Xuất Excel: ${req.fileName} (${req.rows.length} dòng)`)
+    await audit('export', 'files', null, `Xuất Excel: ${req.fileName} (${req.rows.length} dòng)`)
     return filePath
   }
 
@@ -110,7 +110,7 @@ export class FileService {
     const buffer = await renderHtmlToPdf(req.html, req.landscape ?? false)
     await writeFile(filePath, buffer)
 
-    audit('export', 'files', null, `Xuất PDF: ${req.fileName}`)
+    await audit('export', 'files', null, `Xuất PDF: ${req.fileName}`)
     return filePath
   }
 

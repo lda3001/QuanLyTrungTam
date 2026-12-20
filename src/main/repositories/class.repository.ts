@@ -1,7 +1,13 @@
+import { nameSort } from '../database/name-sort'
+import { inScheduleTransaction } from '../database/connection'
 import { BaseRepository } from './base.repository'
 import { AppError } from '../utils/errors'
 import { generateCode } from '../utils/code-generator'
 import { likeParam, normalizePage, safeSort, toPageResult } from '../utils/pagination'
+import { roomKey } from '@shared/types/rooms'
+import { loadCalendar } from './session-plan'
+import { validateClassRooms } from '../services/rooms'
+import { sessionRepository } from './session.repository'
 import type { PageResult, SelectOption } from '@shared/types/common'
 import type {
   ClassRoom,
@@ -32,7 +38,7 @@ const SORTABLE: Record<string, string> = {
  * Cột dùng chung cho truy vấn lớp học.
  *
  * `studentCount` tính bằng sub-select thay vì JOIN + GROUP BY: giữ được
- * COUNT(*) tổng chính xác cho phân trang, và SQLite tối ưu tốt nhờ index
+ * COUNT(*) trả tổng chính xác cho phân trang, với index theo lớp.
  * enrollments_class_idx.
  */
 const CLASS_COLUMNS = `
@@ -57,15 +63,15 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     tuition_fee AS tuitionFee, academic_year AS academicYear, previous_class_id AS previousClassId,
     status, note, created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt`
 
-  list(query: ClassQuery): PageResult<ClassRoomDetail> {
+  async list(query: ClassQuery): Promise<PageResult<ClassRoomDetail>> {
     const p = normalizePage(query)
     const where: string[] = ['cl.deleted_at IS NULL']
-    const params: unknown[] = []
+    const params: (string | number)[] = []
 
     const kw = likeParam(query.keyword)
     if (kw) {
       where.push(
-        `(cl.code LIKE ? ESCAPE '\\' OR cl.name LIKE ? ESCAPE '\\' OR cl.room LIKE ? ESCAPE '\\')`
+        `(cl.code COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR cl.name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR cl.room COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')`
       )
       params.push(kw, kw, kw)
     }
@@ -86,29 +92,28 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     const orderBy = safeSort(query.sortBy, query.sortOrder, SORTABLE, 'cl.created_at')
 
     const total = (
-      this.sqlite
-        .prepare(`SELECT COUNT(*) AS c FROM classes cl WHERE ${whereSql}`)
-        .get(...(params as never[])) as { c: number }
+      (await this.queryOne(
+        `SELECT COUNT(*) AS c FROM classes cl WHERE ${whereSql}`,
+        ...params
+      )) as { c: number }
     ).c
 
-    const rows = this.sqlite
-      .prepare(
-        `SELECT ${CLASS_COLUMNS}
+    const rows = await this.queryRows<Omit<ClassRoomDetail, 'schedules' | 'continuations'>>(
+      `SELECT ${CLASS_COLUMNS}
          FROM classes cl
          JOIN courses co ON co.id = cl.course_id
          LEFT JOIN teachers t ON t.id = cl.teacher_id
          LEFT JOIN classes pcl ON pcl.id = cl.previous_class_id
          WHERE ${whereSql}
          ORDER BY ${orderBy}
-         LIMIT ? OFFSET ?`
-      )
-      .all(...(params as never[]), p.limit, p.offset) as Omit<
-      ClassRoomDetail,
-      'schedules' | 'continuations'
-    >[]
+         LIMIT ? OFFSET ?`,
+      ...params,
+      String(p.limit),
+      String(p.offset)
+    )
 
     // Nạp khung giờ cho toàn bộ lớp trong trang bằng MỘT truy vấn (tránh N+1)
-    const schedulesByClass = this.schedulesFor(rows.map((r) => r.id))
+    const schedulesByClass = await this.schedulesFor(rows.map((r) => r.id))
     const items: ClassRoomDetail[] = rows.map((r) => ({
       ...r,
       schedules: schedulesByClass.get(r.id) ?? [],
@@ -118,61 +123,59 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     return toPageResult(items, total, p)
   }
 
-  detail(id: number): ClassRoomDetail {
-    const row = this.sqlite
-      .prepare(
-        `SELECT ${CLASS_COLUMNS}
+  async detail(id: number): Promise<ClassRoomDetail> {
+    const row = await this.queryOne<Omit<ClassRoomDetail, 'schedules' | 'continuations'>>(
+      `SELECT ${CLASS_COLUMNS}
          FROM classes cl
          JOIN courses co ON co.id = cl.course_id
          LEFT JOIN teachers t ON t.id = cl.teacher_id
          LEFT JOIN classes pcl ON pcl.id = cl.previous_class_id
-         WHERE cl.id = ? AND cl.deleted_at IS NULL`
-      )
-      .get(id) as Omit<ClassRoomDetail, 'schedules' | 'continuations'> | undefined
+         WHERE cl.id = ? AND cl.deleted_at IS NULL`,
+      id
+    )
 
     if (!row) throw AppError.notFound('Lớp học')
     return {
       ...row,
-      schedules: this.schedulesFor([id]).get(id) ?? [],
-      continuations: this.continuationsOf(id)
+      schedules: (await this.schedulesFor([id])).get(id) ?? [],
+      continuations: await this.continuationsOf(id)
     }
   }
 
-  private continuationsOf(classId: number): ClassContinuationSummary[] {
-    return this.sqlite
-      .prepare(
-        `SELECT id, code, name, academic_year AS academicYear,
+  private async continuationsOf(classId: number): Promise<ClassContinuationSummary[]> {
+    return await this.queryRows<ClassContinuationSummary>(
+      `SELECT id, code, name, academic_year AS academicYear,
                 start_date AS startDate, end_date AS endDate, status
          FROM classes
          WHERE previous_class_id = ? AND deleted_at IS NULL
-         ORDER BY start_date, created_at`
-      )
-      .all(classId) as ClassContinuationSummary[]
+         ORDER BY start_date, created_at`,
+      classId
+    )
   }
 
-  private courseFee(courseId: number): number {
-    const row = this.sqlite
-      .prepare(`SELECT tuition_fee AS tuitionFee FROM courses WHERE id = ? AND deleted_at IS NULL`)
-      .get(courseId) as { tuitionFee: number } | undefined
+  private async courseFee(courseId: number): Promise<number> {
+    const row = await this.queryOne<{ tuitionFee: number }>(
+      `SELECT tuition_fee AS tuitionFee FROM courses WHERE id = ? AND deleted_at IS NULL`,
+      courseId
+    )
     if (!row) throw AppError.validation('Khoá học không tồn tại.')
     return row.tuitionFee
   }
 
-  private schedulesFor(classIds: number[]): Map<number, ClassSchedule[]> {
+  private async schedulesFor(classIds: number[]): Promise<Map<number, ClassSchedule[]>> {
     const map = new Map<number, ClassSchedule[]>()
     if (classIds.length === 0) return map
 
     const placeholders = classIds.map(() => '?').join(',')
-    const rows = this.sqlite
-      .prepare(
-        `SELECT id, class_id AS classId, weekday, start_time AS startTime,
+    const rows = await this.queryRows<ClassSchedule>(
+      `SELECT id, class_id AS classId, weekday, start_time AS startTime,
                 end_time AS endTime, room,
                 created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
          FROM class_schedules
          WHERE class_id IN (${placeholders}) AND deleted_at IS NULL
-         ORDER BY weekday, start_time`
-      )
-      .all(...classIds) as ClassSchedule[]
+         ORDER BY weekday, start_time`,
+      ...classIds
+    )
 
     for (const r of rows) {
       const arr = map.get(r.classId) ?? []
@@ -182,61 +185,73 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     return map
   }
 
-  create(input: ClassInput): ClassRoomDetail {
-    return this.transaction(() => {
-      const code = input.code?.trim() || generateCode(this.sqlite, 'classes', 'L', 3)
-      if (this.isDuplicate('code', code)) {
+  private async freezePlan(id: number) {
+    await this.execute(
+      'UPDATE classes cl JOIN courses co ON co.id=cl.course_id SET cl.planned_sessions=NULLIF(co.total_sessions,0) WHERE cl.id=?',
+      id
+    )
+  }
+
+  async create(input: ClassInput): Promise<ClassRoomDetail> {
+    if (input.status === 'cancelled')
+      throw AppError.validation('Không thể tạo lớp ở trạng thái đã hủy.')
+    return inScheduleTransaction(async () => {
+      await validateClassRooms(input)
+      const code = input.code?.trim() || (await generateCode('classes', 'L', 3))
+      if (await this.isDuplicate('code', code)) {
         throw AppError.duplicate(`Mã lớp "${code}" đã tồn tại.`)
       }
 
       const now = Date.now()
-      const res = this.sqlite
-        .prepare(
-          `INSERT INTO classes
+      const res = await this.execute(
+        `INSERT INTO classes
             (code, name, course_id, teacher_id, room, start_date, end_date,
              max_students, tuition_fee, academic_year, previous_class_id, status, note,
              created_at, updated_at, deleted_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`
-        )
-        .run(
-          code,
-          input.name.trim(),
-          input.courseId,
-          input.teacherId ?? null,
-          input.room?.trim() || null,
-          input.startDate ?? null,
-          input.endDate ?? null,
-          Math.max(1, Math.round(input.maxStudents || 30)),
-          Math.max(0, Math.round(input.tuitionFee ?? this.courseFee(input.courseId))),
-          input.academicYear?.trim() || null,
-          null,
-          input.status,
-          input.note?.trim() || null,
-          now,
-          now
-        )
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`,
+        code,
+        input.name.trim(),
+        input.courseId,
+        input.teacherId ?? null,
+        input.room?.trim() || null,
+        input.startDate ?? null,
+        input.endDate ?? null,
+        Math.max(1, Math.round(input.maxStudents || 30)),
+        Math.max(0, Math.round(input.tuitionFee ?? (await this.courseFee(input.courseId)))),
+        input.academicYear?.trim() || null,
+        null,
+        input.status,
+        input.note?.trim() || null,
+        now,
+        now
+      )
 
-      const classId = Number(res.lastInsertRowid)
-      this.replaceSchedules(classId, input.schedules)
+      const classId = Number(res.insertId)
+      await this.freezePlan(classId)
+
+      await this.replaceSchedules(classId, input.schedules)
       return this.detail(classId)
     })
   }
 
-  update(id: number, input: ClassInput): ClassRoomDetail {
-    return this.transaction(() => {
-      const current = this.findByIdOrFail(id, 'Lớp học')
+  async update(id: number, input: ClassInput): Promise<ClassRoomDetail> {
+    return inScheduleTransaction(async () => {
+      const current = await this.findByIdForUpdate(id)
+      if (!current) throw AppError.notFound('Lớp học')
+      if (current.status === 'cancelled' || input.status === 'cancelled')
+        throw AppError.conflict('Hãy hủy lớp qua chức năng quyết toán. Lớp đã hủy không thể sửa.')
+      await validateClassRooms(input)
       const code = input.code?.trim() || current.code
-      if (code !== current.code && this.isDuplicate('code', code, id)) {
+      if (code !== current.code && (await this.isDuplicate('code', code, id))) {
         throw AppError.duplicate(`Mã lớp "${code}" đã tồn tại.`)
       }
 
       // Không cho hạ sĩ số xuống dưới số học viên đã xếp lớp
       const enrolled = (
-        this.sqlite
-          .prepare(
-            `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`
-          )
-          .get(id) as { c: number }
+        (await this.queryOne(
+          `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`,
+          id
+        )) as { c: number }
       ).c
       if (input.maxStudents < enrolled) {
         throw AppError.validation(
@@ -244,40 +259,78 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
         )
       }
 
-      this.sqlite
-        .prepare(
-          `UPDATE classes SET
+      const teacherId = input.teacherId ?? null
+      if (input.room && roomKey(input.room) !== roomKey(current.room)) {
+        // Các buổi không chỉ định phòng sẽ kế thừa phòng mới của lớp.
+        const inherited = await this.queryRows<{
+          id: number
+          sessionDate: string
+          startTime: string
+          endTime: string
+        }>(
+          `SELECT id,session_date sessionDate,start_time startTime,end_time endTime FROM class_sessions
+           WHERE class_id=? AND deleted_at IS NULL AND status='scheduled' AND NULLIF(TRIM(room),'') IS NULL
+           ORDER BY session_date`,
+          id
+        )
+        if (inherited.length) {
+          const calendar = await loadCalendar(
+            id,
+            inherited[0].sessionDate,
+            inherited[inherited.length - 1].sessionDate,
+            new Set(inherited.map((r) => r.id))
+          )
+          for (const s of inherited) {
+            const available = calendar.availableRooms({ ...s, room: input.room })
+            if (!available.some((r) => roomKey(r.code) === roomKey(input.room)))
+              throw AppError.conflict(
+                'Phòng ' +
+                  input.room +
+                  ' đã có lớp hoặc không đủ chỗ ngày ' +
+                  s.sessionDate +
+                  ' lúc ' +
+                  s.startTime +
+                  '.'
+              )
+          }
+        }
+      }
+      if (teacherId !== null && teacherId !== current.teacherId) {
+        await sessionRepository.assertClassTeacherAvailable(id, teacherId)
+      }
+
+      await this.execute(
+        `UPDATE classes SET
              code = ?, name = ?, course_id = ?, teacher_id = ?, room = ?,
              start_date = ?, end_date = ?, max_students = ?, tuition_fee = ?, academic_year = ?,
              status = ?, note = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`
-        )
-        .run(
-          code,
-          input.name.trim(),
-          input.courseId,
-          input.teacherId ?? null,
-          input.room?.trim() || null,
-          input.startDate ?? null,
-          input.endDate ?? null,
-          Math.max(1, Math.round(input.maxStudents || 30)),
-          Math.max(
-            0,
-            Math.round(
-              input.tuitionFee ??
-                (input.courseId !== current.courseId
-                  ? this.courseFee(input.courseId)
-                  : (current.tuitionFee ?? this.courseFee(input.courseId)))
-            )
-          ),
-          input.academicYear?.trim() || null,
-          input.status,
-          input.note?.trim() || null,
-          Date.now(),
-          id
-        )
+           WHERE id = ? AND deleted_at IS NULL`,
+        code,
+        input.name.trim(),
+        input.courseId,
+        teacherId,
+        input.room?.trim() || null,
+        input.startDate ?? null,
+        input.endDate ?? null,
+        Math.max(1, Math.round(input.maxStudents || 30)),
+        Math.max(
+          0,
+          Math.round(
+            input.tuitionFee ??
+              (input.courseId !== current.courseId
+                ? await this.courseFee(input.courseId)
+                : (current.tuitionFee ?? (await this.courseFee(input.courseId))))
+          )
+        ),
+        input.academicYear?.trim() || null,
+        input.status,
+        input.note?.trim() || null,
+        Date.now(),
+        id
+      )
 
-      this.replaceSchedules(id, input.schedules)
+      if (input.courseId !== current.courseId && !enrolled) await this.freezePlan(id)
+      await this.replaceSchedules(id, input.schedules)
       return this.detail(id)
     })
   }
@@ -286,11 +339,14 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
    * Mở lớp kế tiếp trong một transaction: tạo lớp, sao chép lịch tuần và ghi
    * danh sách học viên chuyển tiếp thành các ghi danh mới với học phí hiện tại.
    */
-  continueClass(sourceClassId: number, input: ContinueClassInput): ClassRoomDetail {
-    return this.transaction(() => {
-      const source = this.detail(sourceClassId)
-      const code = input.code?.trim() || generateCode(this.sqlite, 'classes', 'L', 3)
-      if (this.isDuplicate('code', code)) {
+  async continueClass(sourceClassId: number, input: ContinueClassInput): Promise<ClassRoomDetail> {
+    return inScheduleTransaction(async () => {
+      if (!(await this.findByIdForUpdate(sourceClassId))) throw AppError.notFound('Lớp học')
+      const source = await this.detail(sourceClassId)
+      if (source.status === 'cancelled') throw AppError.conflict('Lớp đã hủy.')
+      await validateClassRooms(input)
+      const code = input.code?.trim() || (await generateCode('classes', 'L', 3))
+      if (await this.isDuplicate('code', code)) {
         throw AppError.duplicate(`Mã lớp "${code}" đã tồn tại.`)
       }
 
@@ -304,13 +360,13 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
       const sourceDiscounts = new Map<number, number>()
       if (studentIds.length > 0) {
         const placeholders = studentIds.map(() => '?').join(',')
-        const validRows = this.sqlite
-          .prepare(
-            `SELECT student_id AS studentId, discount FROM enrollments
+        const validRows = await this.queryRows<{ studentId: number; discount: number }>(
+          `SELECT student_id AS studentId, discount FROM enrollments
              WHERE class_id = ? AND student_id IN (${placeholders})
-               AND deleted_at IS NULL AND status = 'studying'`
-          )
-          .all(sourceClassId, ...studentIds) as { studentId: number; discount: number }[]
+               AND deleted_at IS NULL AND status = 'studying'`,
+          sourceClassId,
+          ...studentIds
+        )
         if (validRows.length !== studentIds.length) {
           throw AppError.validation(
             'Danh sách chuyển tiếp có học viên không còn học trong lớp nguồn.'
@@ -320,43 +376,41 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
       }
 
       const now = Date.now()
-      const result = this.sqlite
-        .prepare(
-          `INSERT INTO classes
+      const result = await this.execute(
+        `INSERT INTO classes
             (code, name, course_id, teacher_id, room, start_date, end_date,
              max_students, tuition_fee, academic_year, previous_class_id, status, note,
              created_at, updated_at, deleted_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,'planned',?,?,?,NULL)`
-        )
-        .run(
-          code,
-          input.name.trim(),
-          source.courseId,
-          input.teacherId ?? null,
-          input.room?.trim() || null,
-          input.startDate,
-          input.endDate,
-          Math.max(1, Math.round(input.maxStudents)),
-          Math.max(0, Math.round(input.tuitionFee)),
-          input.academicYear.trim(),
-          sourceClassId,
-          input.note?.trim() || `Lớp tiếp tục từ ${source.code} — ${source.name}`,
-          now,
-          now
-        )
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,'planned',?,?,?,NULL)`,
+        code,
+        input.name.trim(),
+        source.courseId,
+        input.teacherId ?? null,
+        input.room?.trim() || null,
+        input.startDate,
+        input.endDate,
+        Math.max(1, Math.round(input.maxStudents)),
+        Math.max(0, Math.round(input.tuitionFee)),
+        input.academicYear.trim(),
+        sourceClassId,
+        input.note?.trim() || `Lớp tiếp tục từ ${source.code} — ${source.name}`,
+        now,
+        now
+      )
 
-      const newClassId = Number(result.lastInsertRowid)
-      this.replaceSchedules(newClassId, input.schedules)
+      const newClassId = Number(result.insertId)
+      await this.freezePlan(newClassId)
+
+      await this.replaceSchedules(newClassId, input.schedules)
 
       if (studentIds.length > 0) {
-        const insertEnrollment = this.sqlite.prepare(
-          `INSERT INTO enrollments
+        const insertEnrollment = `INSERT INTO enrollments
             (student_id, class_id, enroll_date, status, agreed_fee, discount, note,
              created_at, updated_at, deleted_at)
            VALUES (?,?,?,'studying',?,?,?,?,?,NULL)`
-        )
         for (const studentId of studentIds) {
-          insertEnrollment.run(
+          await this.execute(
+            insertEnrollment,
             studentId,
             newClassId,
             input.startDate,
@@ -370,18 +424,18 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
       }
 
       if (input.finishSourceClass) {
-        this.sqlite
-          .prepare(
-            `UPDATE classes SET status = 'finished', updated_at = ?
-             WHERE id = ? AND deleted_at IS NULL`
-          )
-          .run(now, sourceClassId)
-        this.sqlite
-          .prepare(
-            `UPDATE enrollments SET status = 'completed', updated_at = ?
-             WHERE class_id = ? AND status = 'studying' AND deleted_at IS NULL`
-          )
-          .run(now, sourceClassId)
+        await this.execute(
+          `UPDATE classes SET status = 'finished', updated_at = ?
+             WHERE id = ? AND deleted_at IS NULL`,
+          now,
+          sourceClassId
+        )
+        await this.execute(
+          `UPDATE enrollments SET status = 'completed', updated_at = ?
+             WHERE class_id = ? AND status = 'studying' AND deleted_at IS NULL`,
+          now,
+          sourceClassId
+        )
       }
 
       return this.detail(newClassId)
@@ -389,32 +443,46 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
   }
 
   /** Xoá mềm toàn bộ khung giờ cũ rồi ghi mới — đơn giản và luôn nhất quán */
-  private replaceSchedules(classId: number, schedules: ClassInput['schedules']): void {
+  private async replaceSchedules(
+    classId: number,
+    schedules: ClassInput['schedules']
+  ): Promise<void> {
     const now = Date.now()
-    this.sqlite
-      .prepare(
-        `UPDATE class_schedules SET deleted_at = ?, updated_at = ? WHERE class_id = ? AND deleted_at IS NULL`
-      )
-      .run(now, now, classId)
+    await this.execute(
+      `UPDATE class_schedules SET deleted_at = ?, updated_at = ? WHERE class_id = ? AND deleted_at IS NULL`,
+      now,
+      now,
+      classId
+    )
 
-    const insert = this.sqlite.prepare(
-      `INSERT INTO class_schedules
+    const insert = `INSERT INTO class_schedules
         (class_id, weekday, start_time, end_time, room, created_at, updated_at, deleted_at)
        VALUES (?,?,?,?,?,?,?,NULL)`
-    )
 
     for (const s of schedules ?? []) {
       if (s.startTime >= s.endTime) {
         throw AppError.validation('Giờ kết thúc phải sau giờ bắt đầu.')
       }
-      insert.run(classId, s.weekday, s.startTime, s.endTime, s.room?.trim() || null, now, now)
+      await this.execute(
+        insert,
+        classId,
+        s.weekday,
+        s.startTime,
+        s.endTime,
+        s.room?.trim() || null,
+        now,
+        now
+      )
     }
   }
 
-  assertDeletable(id: number): void {
-    const row = this.sqlite
-      .prepare(`SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`)
-      .get(id) as { c: number }
+  async assertDeletable(id: number): Promise<void> {
+    if (await this.queryOne('SELECT 1 FROM class_cancellations WHERE class_id=?', id))
+      throw AppError.conflict('Không thể xóa lớp đã quyết toán.')
+    const row = (await this.queryOne(
+      `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`,
+      id
+    )) as { c: number }
 
     if (row.c > 0) {
       throw AppError.conflict(
@@ -423,30 +491,28 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     }
   }
 
-  options(includeFinished = false): SelectOption[] {
-    const rows = this.sqlite
-      .prepare(
-        `SELECT cl.id, cl.code, cl.name, cl.status FROM classes cl
+  async options(includeFinished = false): Promise<SelectOption[]> {
+    const rows = await this.queryRows<{ id: number; code: string; name: string; status: string }>(
+      `SELECT cl.id, cl.code, cl.name, cl.status FROM classes cl
          WHERE cl.deleted_at IS NULL
            AND (
              cl.status IN ('planned','ongoing')
-             OR (? = 1 AND cl.status = 'finished')
+             OR (? = 1 AND cl.status IN ('finished','cancelled'))
            )
-         ORDER BY cl.name`
-      )
-      .all(includeFinished ? 1 : 0) as { id: number; code: string; name: string; status: string }[]
+         ORDER BY cl.name`,
+      includeFinished ? 1 : 0
+    )
     return rows.map((r) => ({
-      label: `${r.code} — ${r.name}${r.status === 'finished' ? ' (Đã kết thúc)' : ''}`,
+      label: `${r.code} — ${r.name}${r.status === 'finished' ? ' (Đã kết thúc)' : r.status === 'cancelled' ? ' (Đã hủy)' : ''}`,
       value: r.id
     }))
   }
 
   /* ----------------------- Ghi danh ----------------------- */
 
-  studentsOfClass(classId: number): EnrollmentDetail[] {
-    return this.sqlite
-      .prepare(
-        `SELECT
+  async studentsOfClass(classId: number): Promise<EnrollmentDetail[]> {
+    return await this.queryRows<EnrollmentDetail>(
+      `SELECT
            e.id, e.student_id AS studentId, e.class_id AS classId,
            e.enroll_date AS enrollDate, e.status, e.agreed_fee AS agreedFee,
            e.fee_type AS feeType, e.custom_fee AS customFee,
@@ -467,29 +533,27 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
          JOIN courses co ON co.id = cl.course_id
          JOIN enrollment_tuition et ON et.enrollment_id = e.id
          LEFT JOIN (
-           SELECT enrollment_id, SUM(amount) AS paid FROM payments
-           WHERE deleted_at IS NULL AND status <> 'refunded'
+           SELECT enrollment_id, SUM(amount) AS paid FROM tuition_postings
            GROUP BY enrollment_id
          ) pay ON pay.enrollment_id = e.id
          WHERE e.class_id = ? AND e.deleted_at IS NULL
-         ORDER BY last_name(s.full_name), s.full_name`
-      )
-      .all(classId) as EnrollmentDetail[]
+         ORDER BY ${nameSort('s.full_name')}, s.full_name`,
+      classId
+    )
   }
 
   /** Học viên đang hoạt động và CHƯA có trong lớp này */
-  availableStudents(classId: number, keyword?: string): Student[] {
+  async availableStudents(classId: number, keyword?: string): Promise<Student[]> {
     const kw = likeParam(keyword)
-    const params: unknown[] = [classId]
+    const params: (string | number)[] = [classId]
     let filter = ''
     if (kw) {
-      filter = `AND (s.code LIKE ? ESCAPE '\\' OR search_text(s.full_name) LIKE ? ESCAPE '\\' OR s.phone LIKE ? ESCAPE '\\')`
+      filter = `AND (s.code COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR s.full_name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR s.phone COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')`
       params.push(kw, kw, kw)
     }
 
-    return this.sqlite
-      .prepare(
-        `SELECT s.id, s.code, s.full_name AS fullName, s.gender, s.birth_date AS birthDate,
+    return await this.queryRows<Student>(
+      `SELECT s.id, s.code, s.full_name AS fullName, s.gender, s.birth_date AS birthDate,
                 s.email, s.phone, s.address, s.guardian_name AS guardianName,
                 s.guardian_phone AS guardianPhone, s.note, s.status, s.avatar,
                 s.created_at AS createdAt, s.updated_at AS updatedAt, s.deleted_at AS deletedAt
@@ -500,34 +564,32 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
              WHERE e.student_id = s.id AND e.class_id = ? AND e.deleted_at IS NULL
            )
            ${filter}
-         ORDER BY last_name(s.full_name), s.full_name
-         LIMIT 100`
-      )
-      .all(...(params as never[])) as Student[]
+         ORDER BY ${nameSort('s.full_name')}, s.full_name
+         LIMIT 100`,
+      ...params
+    )
   }
 
   /**
    * Xếp nhiều học viên vào lớp trong một transaction.
    * Học phí được chốt từ giá của lớp tại thời điểm ghi danh.
    */
-  enroll(input: EnrollInput): number {
-    return this.transaction(() => {
-      const cls = this.sqlite
-        .prepare(
-          `SELECT cl.id, cl.max_students AS maxStudents,
+  async enroll(input: EnrollInput): Promise<number> {
+    return inScheduleTransaction(async () => {
+      const cls = await this.queryOne<{ id: number; maxStudents: number; fee: number }>(
+        `SELECT cl.id, cl.max_students AS maxStudents,
                   COALESCE(cl.tuition_fee, co.tuition_fee) AS fee
            FROM classes cl JOIN courses co ON co.id = cl.course_id
-           WHERE cl.id = ? AND cl.deleted_at IS NULL`
-        )
-        .get(input.classId) as { id: number; maxStudents: number; fee: number } | undefined
+           WHERE cl.id = ? AND cl.deleted_at IS NULL AND cl.status <> 'cancelled' FOR UPDATE OF cl`,
+        input.classId
+      )
       if (!cls) throw AppError.notFound('Lớp học')
 
       const currentCount = (
-        this.sqlite
-          .prepare(
-            `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`
-          )
-          .get(input.classId) as { c: number }
+        (await this.queryOne(
+          `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`,
+          input.classId
+        )) as { c: number }
       ).c
 
       const ids = [...new Set(input.studentIds)]
@@ -538,18 +600,17 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
       }
 
       const now = Date.now()
-      const insert = this.sqlite.prepare(
-        `INSERT INTO enrollments
+      const insert = `INSERT INTO enrollments
           (student_id, class_id, enroll_date, status, agreed_fee, discount, note,
            created_at, updated_at, deleted_at)
          VALUES (?,?,?,'studying',?,?,?,?,?,NULL)
-         ON CONFLICT(student_id, class_id) DO UPDATE SET
-           deleted_at = NULL, status = 'studying', updated_at = excluded.updated_at`
-      )
+         ON DUPLICATE KEY UPDATE
+           deleted_at = NULL, status = 'studying', updated_at = VALUES(updated_at)`
 
       let inserted = 0
       for (const studentId of ids) {
-        const res = insert.run(
+        const res = await this.execute(
+          insert,
           studentId,
           input.classId,
           input.enrollDate,
@@ -559,7 +620,7 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
           now,
           now
         )
-        if (res.changes > 0) inserted++
+        if (res.affectedRows > 0) inserted++
       }
       return inserted
     })
@@ -575,59 +636,47 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
    * Sĩ số được kiểm liên tục trong lúc chạy — khi đầy lớp, các dòng còn lại
    * đều báo "vượt sĩ số" thay vì âm thầm bỏ qua.
    */
-  enrollImport(input: EnrollImportInput): ImportResult {
+  async enrollImport(input: EnrollImportInput): Promise<ImportResult> {
     const result: ImportResult = { total: input.rows.length, inserted: 0, failed: 0, errors: [] }
     if (input.rows.length > 2000) {
       throw AppError.validation('Mỗi lần chỉ nhập tối đa 2.000 dòng.')
     }
 
-    return this.transaction(() => {
-      const cls = this.sqlite
-        .prepare(
-          `SELECT cl.id, cl.max_students AS maxStudents,
+    return inScheduleTransaction(async () => {
+      const cls = await this.queryOne<{ id: number; maxStudents: number; fee: number }>(
+        `SELECT cl.id, cl.max_students AS maxStudents,
                   COALESCE(cl.tuition_fee, co.tuition_fee) AS fee
            FROM classes cl JOIN courses co ON co.id = cl.course_id
-           WHERE cl.id = ? AND cl.deleted_at IS NULL`
-        )
-        .get(input.classId) as { id: number; maxStudents: number; fee: number } | undefined
+           WHERE cl.id = ? AND cl.deleted_at IS NULL AND cl.status <> 'cancelled' FOR UPDATE OF cl`,
+        input.classId
+      )
       if (!cls) throw AppError.notFound('Lớp học')
 
       let currentCount = (
-        this.sqlite
-          .prepare(
-            `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`
-          )
-          .get(input.classId) as { c: number }
+        (await this.queryOne(
+          `SELECT COUNT(*) AS c FROM enrollments WHERE class_id = ? AND deleted_at IS NULL`,
+          input.classId
+        )) as { c: number }
       ).c
 
       const studentCols = `id, code, full_name AS fullName`
-      const findByCode = this.sqlite.prepare(
-        `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND code = ? LIMIT 2`
-      )
-      const findByPhone = this.sqlite.prepare(
-        `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND phone = ? LIMIT 2`
-      )
-      const findByName = this.sqlite.prepare(
-        `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND full_name = ? LIMIT 2`
-      )
-      const stateStmt = this.sqlite.prepare(
-        `SELECT deleted_at AS deletedAt FROM enrollments WHERE class_id = ? AND student_id = ?`
-      )
-      const insert = this.sqlite.prepare(
-        `INSERT INTO enrollments
+      const findByCode = `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND code = ? LIMIT 2`
+      const findByPhone = `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND phone = ? LIMIT 2`
+      const findByName = `SELECT ${studentCols} FROM students WHERE deleted_at IS NULL AND status = 'active' AND full_name = ? LIMIT 2`
+      const stateStmt = `SELECT deleted_at AS deletedAt FROM enrollments WHERE class_id = ? AND student_id = ?`
+      const insert = `INSERT INTO enrollments
           (student_id, class_id, enroll_date, status, agreed_fee, discount, note,
            created_at, updated_at, deleted_at)
          VALUES (?,?,?,'studying',?,?,?,?,?,NULL)
-         ON CONFLICT(student_id, class_id) DO UPDATE SET
-           deleted_at = NULL, status = 'studying', updated_at = excluded.updated_at`
-      )
+         ON DUPLICATE KEY UPDATE
+           deleted_at = NULL, status = 'studying', updated_at = VALUES(updated_at)`
 
       const now = Date.now()
       const seen = new Set<number>() // tránh cùng một học viên xuất hiện hai lần trong file
 
       type Match = { id: number; code: string; fullName: string }
 
-      input.rows.forEach((row, index) => {
+      for (const [index, row] of input.rows.entries()) {
         // +2 vì hàng 1 là tiêu đề và Excel đánh số từ 1
         const rowNumber = index + 2
         try {
@@ -639,9 +688,10 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
           }
 
           let matches: Match[] = []
-          if (code) matches = findByCode.all(code) as Match[]
-          if (matches.length === 0 && phone) matches = findByPhone.all(phone) as Match[]
-          if (matches.length === 0 && name) matches = findByName.all(name) as Match[]
+          if (code) matches = await this.queryRows<Match>(findByCode, code)
+          if (matches.length === 0 && phone)
+            matches = await this.queryRows<Match>(findByPhone, phone)
+          if (matches.length === 0 && name) matches = await this.queryRows<Match>(findByName, name)
 
           if (matches.length === 0)
             throw new Error('Không tìm thấy học viên đang hoạt động khớp dữ liệu')
@@ -651,15 +701,19 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
           const student = matches[0]
           if (seen.has(student.id)) throw new Error('Học viên bị lặp trong file')
 
-          const state = stateStmt.get(input.classId, student.id) as
-            { deletedAt: number | null } | undefined
+          const state = await this.queryOne<{ deletedAt: number | null }>(
+            stateStmt,
+            input.classId,
+            student.id
+          )
           if (state && state.deletedAt === null) throw new Error('Học viên đã có trong lớp')
 
           if (currentCount + 1 > cls.maxStudents) {
             throw new Error(`Vượt sĩ số tối đa (${cls.maxStudents})`)
           }
 
-          const res = insert.run(
+          const res = await this.execute(
+            insert,
             student.id,
             input.classId,
             input.enrollDate,
@@ -669,7 +723,7 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
             now,
             now
           )
-          if (res.changes === 0) throw new Error('Không ghi danh được học viên này')
+          if (res.affectedRows === 0) throw new Error('Không ghi danh được học viên này')
 
           result.inserted++
           currentCount++
@@ -681,34 +735,38 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
             message: err instanceof Error ? err.message : String(err)
           })
         }
-      })
+      }
 
       return result
     })
   }
 
-  updateEnrollmentDate(
+  async updateEnrollmentDate(
     enrollmentId: number,
     enrollDate: string
-  ): { enrollment: EnrollmentDetail; oldDate: string; oldPayable: number } {
-    return this.transaction(() => {
-      const current = this.sqlite
-        .prepare(
-          `SELECT e.class_id AS classId, e.enroll_date AS enrollDate, et.payable
+  ): Promise<{ enrollment: EnrollmentDetail; oldDate: string; oldPayable: number }> {
+    return inScheduleTransaction(async () => {
+      const current = await this.queryOne<{ classId: number; enrollDate: string; payable: number }>(
+        `SELECT e.class_id AS classId, e.enroll_date AS enrollDate, et.payable
            FROM enrollments e
            JOIN enrollment_tuition et ON et.enrollment_id = e.id
-           WHERE e.id = ? AND e.deleted_at IS NULL`
-        )
-        .get(enrollmentId) as { classId: number; enrollDate: string; payable: number } | undefined
+           WHERE e.id = ? AND e.deleted_at IS NULL FOR UPDATE OF e`,
+        enrollmentId
+      )
       if (!current) throw AppError.notFound('Ghi danh lớp học')
+      if (
+        await this.queryOne('SELECT 1 FROM tuition_settlements WHERE enrollment_id=?', enrollmentId)
+      )
+        throw AppError.conflict('Đã quyết toán học phí.')
 
-      this.sqlite
-        .prepare(
-          `UPDATE enrollments SET enroll_date = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`
-        )
-        .run(enrollDate, Date.now(), enrollmentId)
+      await this.execute(
+        `UPDATE enrollments SET enroll_date = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+        enrollDate,
+        Date.now(),
+        enrollmentId
+      )
 
-      const enrollment = this.studentsOfClass(current.classId).find(
+      const enrollment = (await this.studentsOfClass(current.classId)).find(
         (item) => item.id === enrollmentId
       )
       if (!enrollment) throw AppError.notFound('Ghi danh lớp học')
@@ -716,13 +774,15 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
     })
   }
 
-  unenroll(enrollmentId: number): boolean {
-    const paid = this.sqlite
-      .prepare(
-        `SELECT COALESCE(SUM(amount),0) AS total FROM payments
-         WHERE enrollment_id = ? AND deleted_at IS NULL AND status <> 'refunded'`
-      )
-      .get(enrollmentId) as { total: number }
+  async unenroll(enrollmentId: number): Promise<boolean> {
+    if (
+      await this.queryOne('SELECT 1 FROM tuition_settlements WHERE enrollment_id=?', enrollmentId)
+    )
+      throw AppError.conflict('Không thể gỡ học viên đã quyết toán.')
+    const paid = (await this.queryOne(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM tuition_postings WHERE enrollment_id = ?`,
+      enrollmentId
+    )) as { total: number }
 
     if (paid.total > 0) {
       throw AppError.conflict(
@@ -730,20 +790,20 @@ export class ClassRepository extends BaseRepository<ClassRoom> {
       )
     }
 
-    const res = this.sqlite
-      .prepare(`DELETE FROM enrollments WHERE id = ? AND deleted_at IS NULL`)
-      .run(enrollmentId)
-    return res.changes > 0
+    const res = await this.execute(
+      `DELETE FROM enrollments WHERE id = ? AND deleted_at IS NULL`,
+      enrollmentId
+    )
+    return res.affectedRows > 0
   }
 
   /** Danh sách học viên của lớp — dùng khi sinh bảng điểm danh */
-  studentIdsOfClass(classId: number): number[] {
-    const rows = this.sqlite
-      .prepare(
-        `SELECT student_id AS studentId FROM enrollments
-         WHERE class_id = ? AND deleted_at IS NULL AND status = 'studying'`
-      )
-      .all(classId) as { studentId: number }[]
+  async studentIdsOfClass(classId: number): Promise<number[]> {
+    const rows = await this.queryRows<{ studentId: number }>(
+      `SELECT student_id AS studentId FROM enrollments
+         WHERE class_id = ? AND deleted_at IS NULL AND status = 'studying'`,
+      classId
+    )
     return rows.map((r) => r.studentId)
   }
 }

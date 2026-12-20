@@ -16,6 +16,14 @@ const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
   ipcRenderer.invoke(channel, ...args) as Promise<T>
 
 const api: AppApi = {
+  zalo: {
+    status: () => invoke(IPC.ZALO_STATUS),
+    inbox: (query) => invoke(IPC.ZALO_INBOX, query),
+    startQr: () => invoke(IPC.ZALO_START_QR),
+    qrStatus: () => invoke(IPC.ZALO_QR_STATUS),
+    disconnect: () => invoke(IPC.ZALO_DISCONNECT)
+  },
+
   auth: {
     login: (input) => invoke(IPC.AUTH_LOGIN, input),
     logout: () => invoke(IPC.AUTH_LOGOUT),
@@ -37,7 +45,18 @@ const api: AppApi = {
     importRows: (rows) => invoke(IPC.STUDENT_IMPORT, rows),
     importTemplate: () => invoke(IPC.STUDENT_IMPORT_TEMPLATE),
     classes: (id) => invoke(IPC.STUDENT_CLASSES, id),
-    payments: (id) => invoke(IPC.STUDENT_PAYMENTS, id)
+    payments: (id) => invoke(IPC.STUDENT_PAYMENTS, id),
+    zaloResolve: (id, recipient) => invoke(IPC.STUDENT_ZALO_RESOLVE, id, recipient),
+    zaloProfile: (id, recipient, contactId) => invoke(IPC.STUDENT_ZALO_PROFILE, id, recipient, contactId),
+    zaloHistory: (id, recipient, conversationId, page) =>
+      invoke(IPC.STUDENT_ZALO_HISTORY, id, recipient, conversationId, page),
+    zaloSend: (id, recipient, input) => invoke(IPC.STUDENT_ZALO_SEND, id, recipient, input),
+    zaloStickers: (id, recipient, query) =>
+      invoke(IPC.STUDENT_ZALO_STICKERS, id, recipient, query),
+    zaloFriendStatus: (id, recipient, contactId) =>
+      invoke(IPC.STUDENT_ZALO_FRIEND_STATUS, id, recipient, contactId),
+    zaloFriendInvite: (id, recipient, input) =>
+      invoke(IPC.STUDENT_ZALO_FRIEND_INVITE, id, recipient, input)
   },
 
   teachers: {
@@ -59,6 +78,7 @@ const api: AppApi = {
   },
 
   classes: {
+    settlement: (id,command) => invoke(IPC.CLASS_SETTLEMENT,id,command),
     list: (query) => invoke(IPC.CLASS_LIST, query),
     get: (id) => invoke(IPC.CLASS_GET, id),
     create: (input) => invoke(IPC.CLASS_CREATE, input),
@@ -75,6 +95,11 @@ const api: AppApi = {
     enrollTemplate: () => invoke(IPC.CLASS_ENROLL_TEMPLATE)
   },
 
+  rooms: {
+    list: () => invoke(IPC.ROOM_LIST),
+    save: (input) => invoke(IPC.ROOM_SAVE, input),
+    bookings: (from,to) => invoke(IPC.ROOM_BOOKINGS, from,to)
+  },
   sessions: {
     list: (query) => invoke(IPC.SESSION_LIST, query),
     get: (id) => invoke(IPC.SESSION_GET, id),
@@ -82,6 +107,7 @@ const api: AppApi = {
     update: (id, input) => invoke(IPC.SESSION_UPDATE, id, input),
     remove: (id) => invoke(IPC.SESSION_DELETE, id),
     move: (input) => invoke(IPC.SESSION_MOVE, input),
+    preview: (input) => invoke(IPC.SESSION_PREVIEW, input),
     generate: (input) => invoke(IPC.SESSION_GENERATE, input)
   },
 
@@ -99,9 +125,12 @@ const api: AppApi = {
     get: (id) => invoke(IPC.PAYMENT_GET, id),
     create: (input) => invoke(IPC.PAYMENT_CREATE, input),
     update: (id, input) => invoke(IPC.PAYMENT_UPDATE, id, input),
-    remove: (id) => invoke(IPC.PAYMENT_DELETE, id),
+    cancel: (id, reason, updatedAt) => invoke(IPC.PAYMENT_CANCEL, id, reason, updatedAt),
     debts: (query) => invoke(IPC.PAYMENT_DEBTS, query),
     receipt: (id) => invoke(IPC.PAYMENT_RECEIPT, id),
+    prepareTuitionNotice: (input) => invoke(IPC.PAYMENT_TUITION_NOTICE, input),
+    sepayEvents: (reviewOnly) => invoke(IPC.PAYMENT_SEPAY_EVENTS, reviewOnly),
+    resolveSepay: (input) => invoke(IPC.PAYMENT_RESOLVE_SEPAY, input),
     studentEnrollments: (id) => invoke(IPC.PAYMENT_STUDENT_ENROLLMENTS, id),
     adjustTuition: (id, input) => invoke(IPC.PAYMENT_TUITION_ADJUST, id, input),
     tuitionHistory: (id) => invoke(IPC.PAYMENT_TUITION_HISTORY, id)

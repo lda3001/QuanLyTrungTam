@@ -7,38 +7,49 @@ import type { Teacher } from '@shared/types/entities'
 import type { TeacherInput, TeacherQuery } from '@shared/types/dto'
 
 export class TeacherService {
-  list(query: TeacherQuery): PageResult<Teacher> {
+  async list(query: TeacherQuery): Promise<PageResult<Teacher>> {
     return teacherRepository.list(query ?? {})
   }
 
-  get(id: number): Teacher {
+  async get(id: number): Promise<Teacher> {
     return teacherRepository.findByIdOrFail(id, 'Giáo viên')
   }
 
-  create(input: TeacherInput): Teacher {
+  async create(input: TeacherInput): Promise<Teacher> {
     this.validate(input)
-    const prefix = settingRepository.getValue('teacherPrefix', 'GV')
-    const teacher = teacherRepository.create(input, prefix)
-    audit('create', 'teachers', teacher.id, `Thêm giáo viên ${teacher.code} — ${teacher.fullName}`)
+    const prefix = await settingRepository.getValue('teacherPrefix', 'GV')
+    const teacher = await teacherRepository.create(input, prefix)
+    await audit(
+      'create',
+      'teachers',
+      teacher.id,
+      `Thêm giáo viên ${teacher.code} — ${teacher.fullName}`
+    )
     return teacher
   }
 
-  update(id: number, input: TeacherInput): Teacher {
+  async update(id: number, input: TeacherInput): Promise<Teacher> {
     this.validate(input)
-    const teacher = teacherRepository.update(id, input)
-    audit('update', 'teachers', teacher.id, `Cập nhật giáo viên ${teacher.code} — ${teacher.fullName}`)
+    const teacher = await teacherRepository.update(id, input)
+    await audit(
+      'update',
+      'teachers',
+      teacher.id,
+      `Cập nhật giáo viên ${teacher.code} — ${teacher.fullName}`
+    )
     return teacher
   }
 
-  remove(id: number): boolean {
-    const teacher = teacherRepository.findByIdOrFail(id, 'Giáo viên')
-    teacherRepository.assertDeletable(id)
-    const done = teacherRepository.softDelete(id)
-    if (done) audit('delete', 'teachers', id, `Xoá giáo viên ${teacher.code} — ${teacher.fullName}`)
+  async remove(id: number): Promise<boolean> {
+    const teacher = await teacherRepository.findByIdOrFail(id, 'Giáo viên')
+    await teacherRepository.assertDeletable(id)
+    const done = await teacherRepository.softDelete(id)
+    if (done)
+      await audit('delete', 'teachers', id, `Xoá giáo viên ${teacher.code} — ${teacher.fullName}`)
     return done
   }
 
-  options(): SelectOption[] {
+  async options(): Promise<SelectOption[]> {
     return teacherRepository.options()
   }
 

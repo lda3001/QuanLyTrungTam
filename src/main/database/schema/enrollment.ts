@@ -1,33 +1,33 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { bigint, index, int, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { timestamps } from './base'
 import { students } from './people'
 import { classes, classSessions } from './academic'
 import { users } from './auth'
 
 /** Ghi danh: học viên ↔ lớp học (bảng nối, kèm dữ liệu học phí đã chốt) */
-export const enrollments = sqliteTable(
+export const enrollments = mysqlTable(
   'enrollments',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    studentId: integer('student_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    studentId: bigint('student_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => students.id),
-    classId: integer('class_id')
+    classId: bigint('class_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => classes.id),
-    enrollDate: text('enroll_date').notNull(),
-    status: text('status').notNull().default('studying'),
+    enrollDate: varchar('enroll_date', { length: 32 }).notNull(),
+    status: varchar('status', { length: 255 }).notNull().default('studying'),
     /**
      * Học phí chốt riêng cho học viên này. Sao chép từ course.tuitionFee lúc
      * ghi danh — nếu sau này trung tâm tăng giá khoá học, công nợ cũ không đổi.
      */
-    agreedFee: integer('agreed_fee').notNull().default(0),
-    feeType: text('fee_type').notNull().default('default'),
-    customFee: integer('custom_fee'),
+    agreedFee: bigint('agreed_fee', { mode: 'number' }).notNull().default(0),
+    feeType: varchar('fee_type', { length: 32 }).notNull().default('default'),
+    customFee: bigint('custom_fee', { mode: 'number' }),
     /** Số tiền giảm (VND), không phải phần trăm */
-    discount: integer('discount').notNull().default(0),
-    surcharge: integer('surcharge').notNull().default(0),
-    payableOverride: integer('payable_override'),
+    discount: bigint('discount', { mode: 'number' }).notNull().default(0),
+    surcharge: bigint('surcharge', { mode: 'number' }).notNull().default(0),
+    payableOverride: bigint('payable_override', { mode: 'number' }),
     note: text('note'),
     ...timestamps
   },
@@ -41,21 +41,21 @@ export const enrollments = sqliteTable(
 )
 
 /** Điểm danh: một dòng = một học viên trong một buổi học */
-export const attendance = sqliteTable(
+export const attendance = mysqlTable(
   'attendance',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    sessionId: integer('session_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    sessionId: bigint('session_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => classSessions.id, { onDelete: 'cascade' }),
-    studentId: integer('student_id')
+    studentId: bigint('student_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => students.id),
     /** present | excused | absent | late */
-    status: text('status').notNull().default('present'),
+    status: varchar('status', { length: 255 }).notNull().default('present'),
     note: text('note'),
-    markedBy: integer('marked_by').references(() => users.id),
-    markedAt: integer('marked_at')
+    markedBy: bigint('marked_by', { mode: 'number', unsigned: true }).references(() => users.id),
+    markedAt: bigint('marked_at', { mode: 'number' })
       .notNull()
       .$defaultFn(() => Date.now()),
     ...timestamps
@@ -70,19 +70,21 @@ export const attendance = sqliteTable(
 )
 
 /** Lich su moi lan quan tri vien dieu chinh hoc phi cua mot luot ghi danh. */
-export const tuitionAdjustments = sqliteTable(
+export const tuitionAdjustments = mysqlTable(
   'tuition_adjustments',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    enrollmentId: integer('enrollment_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    enrollmentId: bigint('enrollment_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => enrollments.id),
-    originalPayable: integer('original_payable').notNull(),
-    adjustedPayable: integer('adjusted_payable').notNull(),
+    originalPayable: bigint('original_payable', { mode: 'number' }).notNull(),
+    adjustedPayable: bigint('adjusted_payable', { mode: 'number' }).notNull(),
     beforeSnapshot: text('before_snapshot').notNull(),
     afterSnapshot: text('after_snapshot').notNull(),
     reason: text('reason'),
-    adjustedBy: integer('adjusted_by').references(() => users.id),
+    adjustedBy: bigint('adjusted_by', { mode: 'number', unsigned: true }).references(
+      () => users.id
+    ),
     ...timestamps
   },
   (t) => ({

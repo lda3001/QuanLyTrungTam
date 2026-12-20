@@ -17,9 +17,6 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!release/*'
 
-# better-sqlite3 là native module: bắt buộc để nguyên (không nén vào asar)
-asarUnpack:
-  - '**/node_modules/better-sqlite3/**'
   - resources/**
 
 # Chèn file migration SQL vào app để chạy lần đầu trên máy người dùng

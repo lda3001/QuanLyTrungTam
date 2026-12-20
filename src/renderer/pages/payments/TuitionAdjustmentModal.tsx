@@ -78,7 +78,9 @@ export function TuitionAdjustmentModal({
 
   const preview = useMemo(() => {
     if (!row) return 0
-    let base = row.calculatedFee
+    let base = row.scheduledCount === 0 || !row.totalSessionCount
+      ? row.agreedFee
+      : Math.round(row.agreedFee * Math.min(row.eligibleSessionCount, row.totalSessionCount) / row.totalSessionCount)
     if (feeType === 'monthly') base = customFee * row.billableMonthCount
     if (feeType === 'per_session') base = customFee * row.eligibleSessionCount
     if (feeType === 'fixed') base = customFee

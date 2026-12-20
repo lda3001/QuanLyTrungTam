@@ -1,3 +1,4 @@
+import { RoomPicker } from '../rooms/RoomPicker'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
@@ -51,6 +52,7 @@ export function ContinueClassModal({ open, source, students, onClose, onCreated 
     [students]
   )
 
+  const [overrideRoom, setOverrideRoom] = useState('')
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const [academicYear, setAcademicYear] = useState('')
@@ -76,6 +78,7 @@ export function ContinueClassModal({ open, source, students, onClose, onCreated 
 
     setName(`${source.name} — ${nextYear}`)
     setCode('')
+    setOverrideRoom('')
     setAcademicYear(nextYear)
     setStartDate(nextStart)
     setEndDate(dayjs(nextStart, ISO_DATE).add(durationDays, 'day').format(ISO_DATE))
@@ -93,7 +96,7 @@ export function ContinueClassModal({ open, source, students, onClose, onCreated 
         name: name.trim(),
         academicYear: academicYear.trim(),
         teacherId: source.teacherId,
-        room: source.room,
+        room: overrideRoom || source.room,
         startDate,
         endDate,
         maxStudents,
@@ -104,7 +107,7 @@ export function ContinueClassModal({ open, source, students, onClose, onCreated 
           weekday: schedule.weekday,
           startTime: schedule.startTime,
           endTime: schedule.endTime,
-          room: schedule.room
+          room: overrideRoom || schedule.room
         })),
         transferStudentIds: selectedIds,
         finishSourceClass
@@ -246,6 +249,14 @@ export function ContinueClassModal({ open, source, students, onClose, onCreated 
             </Form.Item>
           </Col>
           <Col span={16}>
+            <Form.Item label="Phòng cho tất cả khung giờ">
+              <RoomPicker
+                value={overrideRoom}
+                onChange={setOverrideRoom}
+                limit={maxStudents}
+                placeholder="Giữ phòng theo lịch lớp cũ"
+              />
+            </Form.Item>
             <Form.Item label="Thông tin kế thừa">
               <Flex gap={6} wrap>
                 <Tag>{source.courseName}</Tag>

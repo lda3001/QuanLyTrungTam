@@ -1,4 +1,9 @@
 import { registerAuthHandlers } from './auth.handler'
+import { PERMISSIONS } from '@shared/constants/permissions'
+import { IPC } from '@shared/ipc/channels'
+import { zaloSetupService } from '../services/zalo-setup.service'
+import { listZaloInbox } from '../services/zalo-inbox.service'
+import { registerHandler } from './handler-factory'
 import {
   registerAttendanceHandlers,
   registerClassHandlers,
@@ -30,6 +35,13 @@ export function registerAllIpcHandlers(): void {
   registerUserHandlers()
   registerReportHandlers()
   registerSystemHandlers()
+
+  const zaloAccess = { permission: PERMISSIONS.STUDENT_ZALO_CHAT }
+  registerHandler(IPC.ZALO_STATUS, zaloAccess, zaloSetupService.status)
+  registerHandler(IPC.ZALO_INBOX, zaloAccess, listZaloInbox)
+  registerHandler(IPC.ZALO_START_QR, zaloAccess, zaloSetupService.startQr)
+  registerHandler(IPC.ZALO_QR_STATUS, zaloAccess, zaloSetupService.qrStatus)
+  registerHandler(IPC.ZALO_DISCONNECT, zaloAccess, zaloSetupService.disconnect)
 
   console.info('[ipc] Đã đăng ký toàn bộ handler.')
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Col, Form, Modal, Row, Spin } from 'antd'
-import { useForm } from 'react-hook-form'
+import {RoomPicker} from '../rooms/RoomPicker'
+import { Controller,useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -41,7 +42,7 @@ export function SessionFormModal({ open, sessionId, defaultDate, onClose }: Prop
   const queryClient = useQueryClient()
   const isEdit = sessionId !== null
 
-  const { control, handleSubmit, reset } = useForm<SessionForm>({
+  const { control, handleSubmit, reset, watch } = useForm<SessionForm>({
     resolver: zodResolver(sessionSchema),
     defaultValues: EMPTY
   })
@@ -142,7 +143,7 @@ export function SessionFormModal({ open, sessionId, defaultDate, onClose }: Prop
             </Col>
 
             <Col span={12}>
-              <FormInput control={control} name="room" label="Phòng học" placeholder="P.101" />
+              <Form.Item label="Phòng học"><Controller control={control} name="room" render={({field})=><RoomPicker value={field.value} onChange={field.onChange} day={watch('sessionDate')} start={watch('startTime')} end={watch('endTime')} exclude={sessionId} placeholder="Mặc định theo lớp" />} /></Form.Item>
             </Col>
             <Col span={12}>
               <FormSelect

@@ -17,16 +17,18 @@ const LOCK_MS = 5 * 60 * 1000
 const attempts = new Map<string, { count: number; lockedUntil: number }>()
 
 export class AuthService {
-  login(input: LoginInput): AuthUser {
+  async login(input: LoginInput): Promise<AuthUser> {
     const username = input.username.trim().toLowerCase()
 
     const record = attempts.get(username)
     if (record && record.lockedUntil > Date.now()) {
       const minutes = Math.ceil((record.lockedUntil - Date.now()) / 60000)
-      throw AppError.unauthorized(`Tài khoản tạm khoá do nhập sai nhiều lần. Thử lại sau ${minutes} phút.`)
+      throw AppError.unauthorized(
+        `Tài khoản tạm khoá do nhập sai nhiều lần. Thử lại sau ${minutes} phút.`
+      )
     }
 
-    const user = userRepository.findByUsernameWithSecrets(username)
+    const user = await userRepository.findByUsernameWithSecrets(username)
 
     // Thông báo giống nhau cho "sai tên" và "sai mật khẩu" — không tiết lộ
     // tài khoản nào có tồn tại.
@@ -39,7 +41,7 @@ export class AuthService {
     }
 
     attempts.delete(username)
-    userRepository.touchLastLogin(user.id)
+    await userRepository.touchLastLogin(user.id)
 
     const authUser: AuthUser = {
       id: user.id,
@@ -52,11 +54,13 @@ export class AuthService {
       roleName: user.roleName,
       teacherId: user.teacherId,
       permissions:
-        user.roleCode === 'admin' ? ALL_PERMISSIONS : userRepository.permissionsOfRole(user.roleId)
+        user.roleCode === 'admin'
+          ? ALL_PERMISSIONS
+          : await userRepository.permissionsOfRole(user.roleId)
     }
 
     sessionStore.set(authUser)
-    logRepository.write({
+    await logRepository.write({
       userId: authUser.id,
       username: authUser.username,
       action: 'login',
@@ -78,10 +82,10 @@ export class AuthService {
     attempts.set(username, rec)
   }
 
-  logout(): boolean {
+  async logout(): Promise<boolean> {
     const user = sessionStore.get()
     if (user) {
-      logRepository.write({
+      await logRepository.write({
         userId: user.id,
         username: user.username,
         action: 'logout',
@@ -98,11 +102,11 @@ export class AuthService {
     return sessionStore.get()
   }
 
-  changePassword(input: ChangePasswordInput): boolean {
+  async changePassword(input: ChangePasswordInput): Promise<boolean> {
     const current = sessionStore.get()
     if (!current) throw AppError.unauthorized()
 
-    const user = userRepository.findByIdWithSecrets(current.id)
+    const user = await userRepository.findByIdWithSecrets(current.id)
     if (!user) throw AppError.notFound('Tài khoản')
 
     if (!verifyPassword(input.currentPassword, user.passwordHash)) {
@@ -115,8 +119,8 @@ export class AuthService {
       throw AppError.validation('Mật khẩu mới phải khác mật khẩu hiện tại.')
     }
 
-    userRepository.updatePassword(current.id, input.newPassword)
-    logRepository.write({
+    await userRepository.updatePassword(current.id, input.newPassword)
+    await logRepository.write({
       userId: current.id,
       username: current.username,
       action: 'change-password',
@@ -128,15 +132,15 @@ export class AuthService {
   }
 
   /** Bước 1 của "quên mật khẩu nội bộ": lấy câu hỏi bảo mật của tài khoản */
-  securityQuestion(username: string): string | null {
-    const user = userRepository.findByUsernameWithSecrets(username.trim().toLowerCase())
+  async securityQuestion(username: string): Promise<string | null> {
+    const user = await userRepository.findByUsernameWithSecrets(username.trim().toLowerCase())
     if (!user || !user.securityAnswerHash) return null
     return user.securityQuestion
   }
 
   /** Bước 2: trả lời đúng câu hỏi thì được đặt lại mật khẩu */
-  resetPassword(input: ResetPasswordInput): boolean {
-    const user = userRepository.findByUsernameWithSecrets(input.username.trim().toLowerCase())
+  async resetPassword(input: ResetPasswordInput): Promise<boolean> {
+    const user = await userRepository.findByUsernameWithSecrets(input.username.trim().toLowerCase())
     if (!user || !user.securityAnswerHash) {
       throw AppError.validation('Tài khoản chưa thiết lập câu hỏi bảo mật. Liên hệ quản trị viên.')
     }
@@ -147,8 +151,8 @@ export class AuthService {
       throw AppError.validation('Mật khẩu mới phải có ít nhất 6 ký tự.')
     }
 
-    userRepository.updatePassword(user.id, input.newPassword)
-    logRepository.write({
+    await userRepository.updatePassword(user.id, input.newPassword)
+    await logRepository.write({
       userId: user.id,
       username: user.username,
       action: 'reset-password',
@@ -160,14 +164,14 @@ export class AuthService {
   }
 
   /** Quản trị viên đặt lại mật khẩu hộ nhân viên */
-  adminResetPassword(userId: number, newPassword: string): boolean {
+  async adminResetPassword(userId: number, newPassword: string): Promise<boolean> {
     if (newPassword.length < 6) throw AppError.validation('Mật khẩu mới phải có ít nhất 6 ký tự.')
 
-    const target = userRepository.detail(userId)
-    userRepository.updatePassword(userId, newPassword)
+    const target = await userRepository.detail(userId)
+    await userRepository.updatePassword(userId, newPassword)
 
     const actor = sessionStore.get()
-    logRepository.write({
+    await logRepository.write({
       userId: actor?.id ?? null,
       username: actor?.username ?? null,
       action: 'reset-password',

@@ -19,9 +19,11 @@ const LoginPage = lazy(() => import('@/pages/auth/LoginPage'))
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'))
 const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage'))
 const StudentsPage = lazy(() => import('@/pages/students/StudentsPage'))
+const MessagesPage = lazy(() => import('@/pages/messages/MessagesPage'))
 const StudentDetailPage = lazy(() => import('@/pages/students/StudentDetailPage'))
 const TeachersPage = lazy(() => import('@/pages/teachers/TeachersPage'))
 const CoursesPage = lazy(() => import('@/pages/courses/CoursesPage'))
+const RoomsPage = lazy(() => import('@/pages/rooms/RoomsPage'))
 const ClassesPage = lazy(() => import('@/pages/classes/ClassesPage'))
 const ClassDetailPage = lazy(() => import('@/pages/classes/ClassDetailPage'))
 const SchedulePage = lazy(() => import('@/pages/schedule/SchedulePage'))
@@ -37,7 +39,7 @@ const ProfilePage = lazy(() => import('@/pages/system/ProfilePage'))
 const NotFoundPage = lazy(() => import('@/pages/misc/NotFoundPage'))
 
 /** Bọc mỗi trang: kiểm tra quyền → chặn lỗi render → skeleton khi đang tải chunk */
-function page(Component: ComponentType, permission?: Permission) {
+function page(Component: ComponentType, permission?: Permission | readonly Permission[]) {
   return (
     <ProtectedRoute permission={permission}>
       <ErrorBoundary>
@@ -76,11 +78,13 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: page(DashboardPage, P.DASHBOARD_VIEW) },
+      { path: 'messages', element: page(MessagesPage, [P.STUDENT_VIEW, P.STUDENT_ZALO_CHAT]) },
 
       { path: 'students', element: page(StudentsPage, P.STUDENT_VIEW) },
       { path: 'students/:id', element: page(StudentDetailPage, P.STUDENT_VIEW) },
       { path: 'teachers', element: page(TeachersPage, P.TEACHER_VIEW) },
       { path: 'courses', element: page(CoursesPage, P.COURSE_VIEW) },
+      { path: 'rooms', element: page(RoomsPage, P.SCHEDULE_VIEW) },
       { path: 'classes', element: page(ClassesPage, P.CLASS_VIEW) },
       { path: 'classes/:id', element: page(ClassDetailPage, P.CLASS_VIEW) },
 

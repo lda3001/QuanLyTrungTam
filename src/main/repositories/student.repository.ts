@@ -1,3 +1,4 @@
+import { nameSort } from '../database/name-sort'
 import { BaseRepository } from './base.repository'
 import { AppError } from '../utils/errors'
 import { generateCode } from '../utils/code-generator'
@@ -8,7 +9,7 @@ import type { StudentInput, StudentQuery } from '@shared/types/dto'
 
 const SORTABLE: Record<string, string> = {
   code: 's.code',
-  fullName: 'last_name(s.full_name)',
+  fullName: nameSort('s.full_name'),
   createdAt: 's.created_at',
   status: 's.status',
   birthDate: 's.birth_date',
@@ -37,16 +38,16 @@ export class StudentRepository extends BaseRepository<Student> {
    * Bộ lọc theo lớp/khoá học dùng EXISTS thay vì JOIN: tránh nhân bản dòng khi
    * học viên ghi danh nhiều lớp, và COUNT(*) vẫn chính xác.
    */
-  list(query: StudentQuery): PageResult<Student> {
+  async list(query: StudentQuery): Promise<PageResult<Student>> {
     const p = normalizePage(query)
     const where: string[] = ['s.deleted_at IS NULL']
-    const params: unknown[] = []
+    const params: (string | number)[] = []
 
     const kw = likeParam(query.keyword)
     if (kw) {
-      where.push(`(s.code LIKE ? ESCAPE '\\' OR search_text(s.full_name) LIKE ? ESCAPE '\\'
-                   OR s.phone LIKE ? ESCAPE '\\' OR s.email LIKE ? ESCAPE '\\'
-                   OR s.school_class LIKE ? ESCAPE '\\')`)
+      where.push(`(s.code COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR s.full_name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!'
+                   OR s.phone COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR s.email COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!'
+                   OR s.school_class COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')`)
       params.push(kw, kw, kw, kw, kw)
     }
     if (query.status) {
@@ -81,111 +82,108 @@ export class StudentRepository extends BaseRepository<Student> {
     const whereSql = where.join(' AND ')
     const orderBy = query.sortBy
       ? safeSort(query.sortBy, query.sortOrder, SORTABLE, 's.created_at')
-      : 'last_name(s.full_name) ASC, s.full_name ASC'
+      : `${nameSort('s.full_name')} ASC, s.full_name ASC`
 
     const total = (
-      this.sqlite.prepare(`SELECT COUNT(*) AS c FROM students s WHERE ${whereSql}`).get(...(params as never[])) as {
+      (await this.queryOne(
+        `SELECT COUNT(*) AS c FROM students s WHERE ${whereSql}`,
+        ...params
+      )) as {
         c: number
       }
     ).c
 
-    const items = this.sqlite
-      .prepare(
-        `SELECT ${this.listColumns}
+    const items = await this.queryRows<Student>(
+      `SELECT ${this.listColumns}
          FROM students s
          WHERE ${whereSql}
          ORDER BY ${orderBy}
-         LIMIT ? OFFSET ?`
-      )
-      .all(...(params as never[]), p.limit, p.offset) as Student[]
+         LIMIT ? OFFSET ?`,
+      ...params,
+      String(p.limit),
+      String(p.offset)
+    )
 
     return toPageResult(items, total, p)
   }
 
-  create(input: StudentInput, prefix: string): Student {
-    return this.transaction(() => {
-      const code = input.code?.trim() || generateCode(this.sqlite, 'students', prefix)
-      if (this.isDuplicate('code', code)) {
+  async create(input: StudentInput, prefix: string): Promise<Student> {
+    return this.transaction(async () => {
+      const code = input.code?.trim() || (await generateCode('students', prefix))
+      if (await this.isDuplicate('code', code)) {
         throw AppError.duplicate(`Mã học viên "${code}" đã tồn tại.`)
       }
 
       const now = Date.now()
-      const res = this.sqlite
-        .prepare(
-          `INSERT INTO students
+      const res = await this.execute(
+        `INSERT INTO students
             (code, full_name, gender, birth_date, email, phone, address, school_class,
              guardian_name, guardian_phone, note, status, avatar,
              created_at, updated_at, deleted_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`
-        )
-        .run(
-          code,
-          input.fullName.trim(),
-          input.gender,
-          input.birthDate ?? null,
-          input.email?.trim() || null,
-          input.phone?.trim() || null,
-          input.address?.trim() || null,
-          input.schoolClass?.trim() || null,
-          input.guardianName?.trim() || null,
-          input.guardianPhone?.trim() || null,
-          input.note?.trim() || null,
-          input.status,
-          input.avatar ?? null,
-          now,
-          now
-        )
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`,
+        code,
+        input.fullName.trim(),
+        input.gender,
+        input.birthDate ?? null,
+        input.email?.trim() || null,
+        input.phone?.trim() || null,
+        input.address?.trim() || null,
+        input.schoolClass?.trim() || null,
+        input.guardianName?.trim() || null,
+        input.guardianPhone?.trim() || null,
+        input.note?.trim() || null,
+        input.status,
+        input.avatar ?? null,
+        now,
+        now
+      )
 
-      return this.findByIdOrFail(Number(res.lastInsertRowid), 'Học viên')
+      return this.findByIdOrFail(Number(res.insertId), 'Học viên')
     })
   }
 
-  update(id: number, input: StudentInput): Student {
-    return this.transaction(() => {
-      const current = this.findByIdOrFail(id, 'Học viên')
+  async update(id: number, input: StudentInput): Promise<Student> {
+    return this.transaction(async () => {
+      const current = await this.findByIdOrFail(id, 'Học viên')
       const code = input.code?.trim() || current.code
-      if (code !== current.code && this.isDuplicate('code', code, id)) {
+      if (code !== current.code && (await this.isDuplicate('code', code, id))) {
         throw AppError.duplicate(`Mã học viên "${code}" đã tồn tại.`)
       }
 
-      this.sqlite
-        .prepare(
-          `UPDATE students SET
+      await this.execute(
+        `UPDATE students SET
              code = ?, full_name = ?, gender = ?, birth_date = ?, email = ?, phone = ?,
              address = ?, school_class = ?, guardian_name = ?, guardian_phone = ?,
              note = ?, status = ?, avatar = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`
-        )
-        .run(
-          code,
-          input.fullName.trim(),
-          input.gender,
-          input.birthDate ?? null,
-          input.email?.trim() || null,
-          input.phone?.trim() || null,
-          input.address?.trim() || null,
-          input.schoolClass?.trim() || null,
-          input.guardianName?.trim() || null,
-          input.guardianPhone?.trim() || null,
-          input.note?.trim() || null,
-          input.status,
-          input.avatar ?? null,
-          Date.now(),
-          id
-        )
+           WHERE id = ? AND deleted_at IS NULL`,
+        code,
+        input.fullName.trim(),
+        input.gender,
+        input.birthDate ?? null,
+        input.email?.trim() || null,
+        input.phone?.trim() || null,
+        input.address?.trim() || null,
+        input.schoolClass?.trim() || null,
+        input.guardianName?.trim() || null,
+        input.guardianPhone?.trim() || null,
+        input.note?.trim() || null,
+        input.status,
+        input.avatar ?? null,
+        Date.now(),
+        id
+      )
 
       return this.findByIdOrFail(id, 'Học viên')
     })
   }
 
   /** Chặn xoá học viên còn đang học ở lớp nào đó — tránh mất dấu công nợ */
-  assertDeletable(id: number): void {
-    const row = this.sqlite
-      .prepare(
-        `SELECT COUNT(*) AS c FROM enrollments
-         WHERE student_id = ? AND deleted_at IS NULL AND status = 'studying'`
-      )
-      .get(id) as { c: number }
+  async assertDeletable(id: number): Promise<void> {
+    const row = (await this.queryOne(
+      `SELECT COUNT(*) AS c FROM enrollments
+         WHERE student_id = ? AND deleted_at IS NULL AND status = 'studying'`,
+      id
+    )) as { c: number }
 
     if (row.c > 0) {
       throw AppError.conflict(
@@ -194,31 +192,30 @@ export class StudentRepository extends BaseRepository<Student> {
     }
   }
 
-  options(keyword?: string): SelectOption[] {
+  async options(keyword?: string): Promise<SelectOption[]> {
     const kw = likeParam(keyword)
     const rows = kw
-      ? (this.sqlite
-          .prepare(
-            `SELECT id, code, full_name AS fullName FROM students
-             WHERE deleted_at IS NULL AND (code LIKE ? ESCAPE '\\' OR search_text(full_name) LIKE ? ESCAPE '\\')
-             ORDER BY full_name LIMIT 50`
-          )
-          .all(kw, kw) as { id: number; code: string; fullName: string }[])
-      : (this.sqlite
-          .prepare(
-            `SELECT id, code, full_name AS fullName FROM students
-             WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 50`
-          )
-          .all() as { id: number; code: string; fullName: string }[])
+      ? await this.queryRows<{ id: number; code: string; fullName: string }>(
+          `SELECT id, code, full_name AS fullName FROM students
+             WHERE deleted_at IS NULL AND (code COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR full_name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')
+             ORDER BY full_name LIMIT 50`,
+          kw,
+          kw
+        )
+      : await this.queryRows<{
+          id: number
+          code: string
+          fullName: string
+        }>(`SELECT id, code, full_name AS fullName FROM students
+             WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 50`)
 
     return rows.map((r) => ({ label: `${r.code} — ${r.fullName}`, value: r.id }))
   }
 
   /** Các lớp học viên đang/đã tham gia, kèm số tiền đã đóng và còn nợ */
-  enrollments(studentId: number): EnrollmentDetail[] {
-    return this.sqlite
-      .prepare(
-        `SELECT
+  async enrollments(studentId: number): Promise<EnrollmentDetail[]> {
+    return await this.queryRows<EnrollmentDetail>(
+      `SELECT
            e.id, e.student_id AS studentId, e.class_id AS classId,
            e.enroll_date AS enrollDate, e.status, e.agreed_fee AS agreedFee,
            e.fee_type AS feeType, e.custom_fee AS customFee,
@@ -228,6 +225,7 @@ export class StudentRepository extends BaseRepository<Student> {
            cl.name AS className, co.name AS courseName,
            et.default_fee AS defaultFee, et.calculated_fee AS calculatedFee,
            et.payable AS payableAmount,
+           EXISTS(SELECT 1 FROM tuition_settlements ts WHERE ts.enrollment_id=e.id) AS settled,
            et.eligible_session_count AS eligibleSessionCount,
            et.total_session_count AS totalSessionCount,
            et.billable_month_count AS billableMonthCount,
@@ -239,22 +237,22 @@ export class StudentRepository extends BaseRepository<Student> {
          JOIN courses co ON co.id = cl.course_id
          JOIN enrollment_tuition et ON et.enrollment_id = e.id
          LEFT JOIN (
-           SELECT enrollment_id, SUM(amount) AS paid FROM payments
-           WHERE deleted_at IS NULL AND status <> 'refunded'
+           SELECT enrollment_id, SUM(amount) AS paid FROM tuition_postings
            GROUP BY enrollment_id
          ) pay ON pay.enrollment_id = e.id
          WHERE e.student_id = ? AND e.deleted_at IS NULL
-         ORDER BY e.enroll_date DESC`
-      )
-      .all(studentId) as EnrollmentDetail[]
+         ORDER BY e.enroll_date DESC`,
+      studentId
+    )
   }
 
-  payments(studentId: number): PaymentDetail[] {
-    return this.sqlite
-      .prepare(
-        `SELECT
+  async payments(studentId: number): Promise<PaymentDetail[]> {
+    return await this.queryRows<PaymentDetail>(
+      `SELECT
            p.id, p.code, p.student_id AS studentId, p.enrollment_id AS enrollmentId,
            p.amount, p.method, p.status, p.paid_date AS paidDate, p.note,
+           p.cancelled_at AS cancelledAt, p.cancel_reason AS cancelReason,
+           (SELECT full_name FROM users WHERE id=p.cancelled_by) AS cancelledByName,
            p.created_by AS createdBy,
            p.created_at AS createdAt, p.updated_at AS updatedAt, p.deleted_at AS deletedAt,
            s.code AS studentCode, s.full_name AS studentName, s.phone AS studentPhone,
@@ -266,9 +264,9 @@ export class StudentRepository extends BaseRepository<Student> {
          LEFT JOIN courses co ON co.id = cl.course_id
          LEFT JOIN users u ON u.id = p.created_by
          WHERE p.student_id = ? AND p.deleted_at IS NULL
-         ORDER BY p.paid_date DESC, p.id DESC`
-      )
-      .all(studentId) as PaymentDetail[]
+         ORDER BY p.paid_date DESC, p.id DESC`,
+      studentId
+    )
   }
 
   /**
@@ -276,24 +274,23 @@ export class StudentRepository extends BaseRepository<Student> {
    * Lấy từ chính dữ liệu thay vì bắt người dùng khai báo trước một danh mục —
    * mỗi trung tâm có cách đặt tên lớp khác nhau (10A1, 10 A1, K10-A1...).
    */
-  schoolClasses(): string[] {
-    const rows = this.sqlite
-      .prepare(
-        `SELECT DISTINCT school_class AS value FROM students
+  async schoolClasses(): Promise<string[]> {
+    const rows = await this.queryRows<{
+      value: string
+    }>(`SELECT DISTINCT school_class AS value FROM students
          WHERE deleted_at IS NULL AND school_class IS NOT NULL AND TRIM(school_class) <> ''
-         ORDER BY school_class`
-      )
-      .all() as { value: string }[]
+         ORDER BY school_class`)
     return rows.map((r) => r.value)
   }
 
   /** Dùng cho import Excel: kiểm tra hàng loạt mã đã tồn tại chưa */
-  existingCodes(codes: string[]): Set<string> {
+  async existingCodes(codes: string[]): Promise<Set<string>> {
     if (codes.length === 0) return new Set()
     const placeholders = codes.map(() => '?').join(',')
-    const rows = this.sqlite
-      .prepare(`SELECT code FROM students WHERE code IN (${placeholders})`)
-      .all(...codes) as { code: string }[]
+    const rows = await this.queryRows<{ code: string }>(
+      `SELECT code FROM students WHERE code IN (${placeholders})`,
+      ...codes
+    )
     return new Set(rows.map((r) => r.code))
   }
 }

@@ -247,7 +247,43 @@ export interface MoveSessionInput {
   endTime: string
 }
 
+export interface ScheduleSlot {
+  sessionDate: string
+  startTime: string
+  endTime: string
+  room: string | null
+}
+
+export interface SessionChoice {
+  key: string
+  action: 'skip' | 'auto' | 'room' | 'time' | 'both'
+  startTime?: string
+  endTime?: string
+  room?: string
+}
+
+export interface PlannedSession {
+  students: number
+  availableRooms: { code: string; capacity: number | null }[]
+  key: string
+  original: ScheduleSlot
+  slot: ScheduleSlot | null
+  originalConflicts: string[]
+  conflicts: string[]
+}
+
+export interface SchedulePreview {
+  rows: PlannedSession[]
+  existing: number
+  target: number | null
+  until: string
+  version: string
+}
+
 export interface GenerateSessionsInput {
+  choices?: SessionChoice[]
+  weekdaysOnly?: boolean
+  version?: string
   classId: number
   /** Ghi đè các buổi đã sinh trước đó (chỉ buổi chưa điểm danh) */
   replaceExisting?: boolean
@@ -333,6 +369,7 @@ export interface AttendanceGridResult {
 /* ============================ PAYMENT ============================ */
 
 export interface PaymentQuery extends PageQuery {
+  sepayAmount?: number
   status?: PaymentStatus
   method?: PaymentMethod
   studentId?: number
@@ -371,6 +408,8 @@ export interface DebtQuery extends PageQuery {
 }
 
 export interface DebtRow {
+  settled?: number
+  scheduledCount?: number
   enrollmentId: number
   studentId: number
   studentCode: string
@@ -398,6 +437,7 @@ export interface DebtRow {
 /** Dữ liệu đủ để render phiếu thu ra HTML/PDF */
 export interface ReceiptData {
   payment: {
+    refund?: boolean
     code: string
     amount: number
     method: PaymentMethod
@@ -455,10 +495,11 @@ export interface DashboardSummary {
   totalTeachers: number
   totalClasses: number
   ongoingClasses: number
-  monthRevenue: number
-  prevMonthRevenue: number
-  unpaidAmount: number
-  unpaidCount: number
+  /** Chỉ có khi tài khoản có quyền xem học phí. */
+  monthRevenue?: number
+  prevMonthRevenue?: number
+  unpaidAmount?: number
+  unpaidCount?: number
   todaySessions: number
 }
 
@@ -493,11 +534,11 @@ export interface TodaySessionRow {
 
 export interface DashboardData {
   summary: DashboardSummary
-  revenueByMonth: RevenueByMonthRow[]
+  revenueByMonth?: RevenueByMonthRow[]
   studentsByCourse: StudentsByCourseRow[]
-  paymentRatio: PaymentRatioRow[]
+  paymentRatio?: PaymentRatioRow[]
   todaySessions: TodaySessionRow[]
-  recentPayments: {
+  recentPayments?: {
     id: number
     code: string
     studentName: string

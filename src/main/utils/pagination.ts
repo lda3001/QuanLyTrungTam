@@ -32,7 +32,10 @@ export function toPageResult<T>(items: T[], total: number, p: NormalizedPage): P
 export function likeParam(keyword: string | undefined): string | null {
   const k = keyword?.trim()
   if (!k) return null
-  return `%${k.normalize('NFC').toLocaleLowerCase('vi-VN').replace(/[%_\\]/g, (m) => `\\${m}`)}%`
+  return `%${k
+    .normalize('NFC')
+    .toLocaleLowerCase('vi-VN')
+    .replace(/[!%_]/g, (m) => `!${m}`)}%`
 }
 
 /**
@@ -45,7 +48,7 @@ export function safeSort(
   allowed: Record<string, string>,
   fallback: string
 ): string {
-  const column = (sortBy && allowed[sortBy]) || fallback
+  const column = sortBy && Object.hasOwn(allowed, sortBy) ? allowed[sortBy] : fallback
   const direction = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC'
   return `${column} ${direction}`
 }

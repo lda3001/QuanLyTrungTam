@@ -6,12 +6,18 @@ import type { Permission } from '../src/shared/constants/permissions'
 import { PERMISSIONS } from '../src/shared/constants/permissions'
 import { authService } from '../src/main/services/auth.service'
 import { studentService } from '../src/main/services/student.service'
+import { studentZaloService } from '../src/main/services/student-zalo.service'
+import { zaloSetupService } from '../src/main/services/zalo-setup.service'
+import { listZaloInbox } from '../src/main/services/zalo-inbox.service'
 import { teacherService } from '../src/main/services/teacher.service'
 import { courseService } from '../src/main/services/course.service'
+import { classSettlement } from '../src/main/services/class-settlement.service'
 import { classService } from '../src/main/services/class.service'
+import { roomDirectory,saveRoom,roomBookings } from '../src/main/services/rooms'
 import { classSessionService } from '../src/main/services/session.service'
 import { attendanceService } from '../src/main/services/attendance.service'
 import { paymentService } from '../src/main/services/payment.service'
+import { listSepayTuitionEvents, prepareTuitionNotice, resolveSepay } from '../src/main/services/sepay-tuition.service'
 import { userService, roleService } from '../src/main/services/user.service'
 import {
   dashboardService,
@@ -19,7 +25,7 @@ import {
   settingService
 } from '../src/main/services/report.service'
 import { logRepository } from '../src/main/repositories/log.repository'
-import { getDbFilePath } from '../src/main/database/connection'
+import { getDatabaseLabel } from '../src/main/database/connection'
 
 declare module 'express-session' {
   interface SessionData {
@@ -57,18 +63,28 @@ const b = (req: Request): any => req.body
 const id = (p: Params, key = 'id') => Number(Array.isArray(p[key]) ? p[key][0] : p[key])
 const P = PERMISSIONS
 
+router.use('/zalo', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get('/zalo/status', action(P.STUDENT_ZALO_CHAT, zaloSetupService.status))
+router.get('/zalo/inbox', action(P.STUDENT_ZALO_CHAT, (req) => listZaloInbox(q(req))))
+router.post('/zalo/qr', action(P.STUDENT_ZALO_CHAT, zaloSetupService.startQr))
+router.get('/zalo/qr', action(P.STUDENT_ZALO_CHAT, zaloSetupService.qrStatus))
+router.post('/zalo/disconnect', action(P.STUDENT_ZALO_CHAT, zaloSetupService.disconnect))
+
 router.post(
   '/auth/login',
-  action(undefined, (req) => {
-    const user = authService.login(b(req))
+  action(undefined, async (req) => {
+    const user = await authService.login(b(req))
     req.session.user = user
     return user
   })
 )
 router.post(
   '/auth/logout',
-  action(undefined, (req) => {
-    const result = authService.logout()
+  action(undefined, async (req) => {
+    const result = await authService.logout()
     req.session.destroy(() => undefined)
     return result
   })
@@ -117,6 +133,52 @@ router.get(
 router.get(
   '/students/:id/payments',
   action(P.PAYMENT_VIEW, (_r, p) => studentService.payments(id(p)))
+)
+router.use('/students/:id/zalo', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get(
+  '/students/:id/zalo',
+  action(P.STUDENT_ZALO_CHAT, (req, p) => studentZaloService.resolve(id(p), q(req).recipient))
+)
+router.get(
+  '/students/:id/zalo/profile',
+  action(P.STUDENT_ZALO_CHAT, (req, p) =>
+    studentZaloService.profile(id(p), q(req).recipient, q(req).contactId)
+  )
+)
+router.get(
+  '/students/:id/zalo/stickers',
+  action(P.STUDENT_ZALO_CHAT, (req, p) => studentZaloService.stickers(id(p), q(req).recipient, {
+    contactId: q(req).contactId,
+    keyword: q(req).keyword,
+    ids: q(req).ids
+  }))
+)
+router.get(
+  '/students/:id/zalo/messages',
+  action(P.STUDENT_ZALO_CHAT, (req, p) =>
+    studentZaloService.history(id(p), q(req).recipient, q(req).conversationId, Number(q(req).page))
+  )
+)
+router.post(
+  '/students/:id/zalo/messages',
+  action(P.STUDENT_ZALO_CHAT, (req, p) =>
+    studentZaloService.send(id(p), b(req)?.recipient, b(req)?.input)
+  )
+)
+router.get(
+  '/students/:id/zalo/friend-request',
+  action(P.STUDENT_ZALO_CHAT, (req, p) =>
+    studentZaloService.friendStatus(id(p), q(req).recipient, q(req).contactId)
+  )
+)
+router.post(
+  '/students/:id/zalo/friend-request',
+  action(P.STUDENT_ZALO_CHAT, (req, p) =>
+    studentZaloService.inviteFriend(id(p), b(req)?.recipient, b(req)?.input)
+  )
 )
 router.get(
   '/students/:id',
@@ -207,6 +269,8 @@ router.get(
     return classService.options(includeFinished === true || includeFinished === 'true')
   })
 )
+router.get('/classes/:id/settlement', action(P.CLASS_VIEW, (_r,p) => classSettlement(id(p))))
+router.post('/classes/:id/settlement', action(P.CLASS_UPDATE, (req,p) => classSettlement(id(p),b(req))))
 router.get(
   '/classes/:id/students',
   action(P.CLASS_VIEW, (_r, p) => classService.students(id(p)))
@@ -252,6 +316,10 @@ router.delete(
   action(P.CLASS_DELETE, (_r, p) => classService.remove(id(p)))
 )
 
+router.get('/rooms', action(undefined, () => roomDirectory()))
+router.post('/rooms', action(P.SCHEDULE_MANAGE, (req) => saveRoom(b(req))))
+router.get('/rooms/bookings', action(P.SCHEDULE_VIEW, (req) => roomBookings(q(req).from,q(req).to)))
+
 router.get(
   '/sessions',
   action(P.SCHEDULE_VIEW, (req) => classSessionService.list(q(req)))
@@ -271,6 +339,10 @@ router.put(
 router.delete(
   '/sessions/:id',
   action(P.SCHEDULE_MANAGE, (_r, p) => classSessionService.remove(id(p)))
+)
+router.post(
+  '/sessions/preview',
+  action(P.SCHEDULE_MANAGE, (req) => classSessionService.preview(b(req)))
 )
 router.post(
   '/sessions/generate',
@@ -331,6 +403,20 @@ router.get(
   action(P.PAYMENT_PRINT, (_r, p) => paymentService.receipt(id(p)))
 )
 router.get(
+  '/payments/sepay-events',
+  (_req, res, next) => { res.set('Cache-Control', 'no-store'); next() },
+  action(P.PAYMENT_VIEW, (req) => listSepayTuitionEvents(q(req).reviewOnly === 'true'))
+)
+router.post(
+  '/payments/sepay-events/resolve',
+  action(P.PAYMENT_CREATE, (req) => resolveSepay(b(req)))
+)
+router.post(
+  '/payments/tuition-notice',
+  (_req, res, next) => { res.set('Cache-Control', 'no-store'); next() },
+  action(P.PAYMENT_VIEW, (req) => prepareTuitionNotice(b(req)))
+)
+router.get(
   '/payments/:id',
   action(P.PAYMENT_VIEW, (_r, p) => paymentService.get(id(p)))
 )
@@ -342,9 +428,9 @@ router.put(
   '/payments/:id',
   action(P.PAYMENT_UPDATE, (req, p) => paymentService.update(id(p), b(req)))
 )
-router.delete(
-  '/payments/:id',
-  action(P.PAYMENT_DELETE, (_r, p) => paymentService.remove(id(p)))
+router.post(
+  '/payments/:id/cancel',
+  action(P.PAYMENT_CANCEL, (req, p) => paymentService.cancel(id(p), req.body?.reason, req.body?.updatedAt))
 )
 router.post(
   '/users/:id/reset-password',
@@ -394,7 +480,14 @@ router.get(
   action(undefined, () => ({
     version: process.env['npm_package_version'] ?? '1.0.0',
     platform: process.platform,
-    dbPath: getDbFilePath()
+    dbPath: getDatabaseLabel()
   }))
 )
+// Không để URL API chưa hỗ trợ rơi vào trang index.html của ứng dụng web.
+router.use((_req, res) => {
+  res.status(404).json({
+    ok: false,
+    error: { code: 'NOT_FOUND', message: 'Máy chủ chưa hỗ trợ chức năng này.' }
+  })
+})
 export { router as apiRouter }

@@ -25,40 +25,39 @@ export class LogRepository extends BaseRepository<ActivityLog> {
    * Ghi nhật ký. Cố ý KHÔNG ném lỗi: một thao tác nghiệp vụ thành công không
    * được phép thất bại chỉ vì ghi log hỏng.
    */
-  write(input: WriteLogInput): void {
+  async write(input: WriteLogInput): Promise<void> {
     try {
       const now = Date.now()
-      this.sqlite
-        .prepare(
-          `INSERT INTO logs
+      await this.execute(
+        `INSERT INTO logs
             (user_id, username, action, entity, entity_id, description, ip_address, metadata,
              created_at, updated_at, deleted_at)
-           VALUES (?,?,?,?,?,?,NULL,?,?,?,NULL)`
-        )
-        .run(
-          input.userId,
-          input.username,
-          input.action,
-          input.entity,
-          input.entityId ?? null,
-          input.description ?? null,
-          input.metadata === undefined ? null : JSON.stringify(input.metadata),
-          now,
-          now
-        )
+           VALUES (?,?,?,?,?,?,NULL,?,?,?,NULL)`,
+        input.userId,
+        input.username,
+        input.action,
+        input.entity,
+        input.entityId ?? null,
+        input.description ?? null,
+        input.metadata === undefined ? null : JSON.stringify(input.metadata),
+        now,
+        now
+      )
     } catch (err) {
       console.error('[log] Không ghi được nhật ký:', err)
     }
   }
 
-  list(query: LogQuery): PageResult<ActivityLog> {
+  async list(query: LogQuery): Promise<PageResult<ActivityLog>> {
     const p = normalizePage(query)
     const where: string[] = ['deleted_at IS NULL']
-    const params: unknown[] = []
+    const params: (string | number)[] = []
 
     const kw = likeParam(query.keyword)
     if (kw) {
-      where.push(`(username LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR entity LIKE ? ESCAPE '\\')`)
+      where.push(
+        `(username COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR description COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR entity COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')`
+      )
       params.push(kw, kw, kw)
     }
     if (query.userId) {
@@ -84,17 +83,18 @@ export class LogRepository extends BaseRepository<ActivityLog> {
 
     const whereSql = where.join(' AND ')
     const total = (
-      this.sqlite.prepare(`SELECT COUNT(*) AS c FROM logs WHERE ${whereSql}`).get(...(params as never[])) as {
+      (await this.queryOne(`SELECT COUNT(*) AS c FROM logs WHERE ${whereSql}`, ...params)) as {
         c: number
       }
     ).c
 
-    const items = this.sqlite
-      .prepare(
-        `SELECT ${this.selectColumns} FROM logs WHERE ${whereSql}
-         ORDER BY created_at DESC LIMIT ? OFFSET ?`
-      )
-      .all(...(params as never[]), p.limit, p.offset) as ActivityLog[]
+    const items = await this.queryRows<ActivityLog>(
+      `SELECT ${this.selectColumns} FROM logs WHERE ${whereSql}
+         ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      ...params,
+      String(p.limit),
+      String(p.offset)
+    )
 
     return toPageResult(items, total, p)
   }

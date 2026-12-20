@@ -1,8 +1,10 @@
 import { join } from 'node:path'
-import { BrowserWindow, app, session, shell } from 'electron'
+import { BrowserWindow, app, dialog, session, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { closeDatabase, initDatabase } from './database/connection'
 import { registerAllIpcHandlers } from './ipc'
+import { setZaloConfigDirectory } from './services/zalo-crm.config'
+import { closeDirectZaloConnections } from './services/zalo-direct.session'
 import { initializeAutoUpdater } from './services/auto-update.service'
 
 let mainWindow: BrowserWindow | null = null
@@ -111,8 +113,7 @@ function applyContentSecurityPolicy(): void {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 }
 
-// Chỉ cho phép một phiên bản ứng dụng chạy: hai tiến trình cùng mở một file
-// SQLite là công thức gây khoá database và lệch dữ liệu.
+// Mở lại cửa sổ hiện có khi người dùng khởi động thêm một lần.
 const gotLock = app.requestSingleInstanceLock()
 
 if (!gotLock) {
@@ -125,7 +126,7 @@ if (!gotLock) {
     }
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     electronApp.setAppUserModelId('vn.center.quanlytrungtam')
 
     app.on('browser-window-created', (_, window) => {
@@ -135,11 +136,14 @@ if (!gotLock) {
     applyContentSecurityPolicy()
 
     try {
-      initDatabase()
+      await initDatabase(app.isPackaged ? join(app.getPath('userData'), '.env') : undefined)
+      if (app.isPackaged) setZaloConfigDirectory(app.getPath('userData'))
       registerAllIpcHandlers()
     } catch (err) {
       console.error('[app] Không khởi tạo được database:', err)
-      // Vẫn mở cửa sổ để người dùng thấy thông báo lỗi thay vì app im lặng chết
+      dialog.showErrorBox('Không thể mở Quản Lý Trung Tâm', err instanceof Error ? err.message : String(err))
+      app.quit()
+      return
     }
 
     createWindow()
@@ -155,7 +159,15 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-// Đóng kết nối SQLite sạch sẽ trước khi thoát, tránh để lại file -wal mồ côi
-app.on('before-quit', () => {
-  closeDatabase()
+let databaseClosed = false
+app.on('before-quit', (event) => {
+  if (databaseClosed) return
+  event.preventDefault()
+  void closeDirectZaloConnections()
+    .finally(closeDatabase)
+    .catch((error) => console.error('[db] Không thể đóng kết nối:', error))
+    .finally(() => {
+      databaseClosed = true
+      app.quit()
+    })
 })

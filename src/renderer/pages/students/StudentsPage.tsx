@@ -1,6 +1,6 @@
 import { MuiDropdown as Dropdown, MuiSelect as Select } from '@/components/common/MuiControls'
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Button, Flex, Space, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -25,6 +25,8 @@ import { useNotify } from '@/hooks/useNotify'
 import { useExport } from '@/hooks/useExport'
 import { studentService } from '@/services/academic.service'
 import { formatDate } from '@/utils/format'
+import { messagePath } from '@/utils/zalo-links'
+import { normalizeZaloPhone } from '@shared/utils/zalo-phone'
 import {
   Gender,
   GenderLabel,
@@ -34,6 +36,7 @@ import {
 } from '@shared/constants/enums'
 import { PERMISSIONS } from '@shared/constants/permissions'
 import type { Student } from '@shared/types/entities'
+import type { ZaloRecipient } from '@shared/types/zalo-chat'
 
 // Dùng `type` chứ không phải `interface`: chỉ type alias mới thoả ràng buộc
 // `Record<string, unknown>` của useTableQuery (interface không có index
@@ -43,6 +46,26 @@ type Filters = {
   gender?: Gender
   /** Lớp ở trường phổ thông */
   schoolClass?: string
+}
+
+function ContactPhone({ studentId, recipient, phone }: {
+  studentId: number
+  recipient: ZaloRecipient
+  phone?: string | null
+}) {
+  if (!phone) return <Blank />
+  if (!normalizeZaloPhone(phone)) return phone
+  return (
+    <Can permission={PERMISSIONS.STUDENT_ZALO_CHAT} fallback={phone}>
+      <Link
+        to={messagePath(studentId, recipient)}
+        aria-label={recipient === 'guardian' ? `Nhắn Zalo cho người giám hộ ${phone}` : `Nhắn Zalo cho học viên ${phone}`}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {phone}
+      </Link>
+    </Can>
+  )
 }
 
 /**
@@ -174,7 +197,7 @@ export default function StudentsPage() {
         width: 200,
         render: (value: string | null, row) => (
           <div>
-            <div>{value ?? <Blank />}</div>
+            <div><ContactPhone studentId={row.id} recipient="student" phone={value} /></div>
             {row.email && (
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {row.email}
@@ -188,12 +211,12 @@ export default function StudentsPage() {
         dataIndex: 'guardianName',
         width: 200,
         render: (value: string | null, row) =>
-          value ? (
+          (value || row.guardianPhone) ? (
             <div>
-              <div>{value}</div>
+              {value && <div>{value}</div>}
               {row.guardianPhone && (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {row.guardianPhone}
+                  <ContactPhone studentId={row.id} recipient="guardian" phone={row.guardianPhone} />
                 </Typography.Text>
               )}
             </div>

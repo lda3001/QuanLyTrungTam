@@ -3,12 +3,13 @@ import { registerHandler, registerListener } from './handler-factory'
 import { IPC } from '@shared/ipc/channels'
 import { PERMISSIONS } from '@shared/constants/permissions'
 import { paymentService } from '../services/payment.service'
+import { listSepayTuitionEvents, prepareTuitionNotice, resolveSepay } from '../services/sepay-tuition.service'
 import { userService, roleService } from '../services/user.service'
 import { authService } from '../services/auth.service'
 import { dashboardService, reportService, settingService } from '../services/report.service'
 import { fileService } from '../services/file.service'
 import { logRepository } from '../repositories/log.repository'
-import { getDbFilePath } from '../database/connection'
+import { getDatabaseLabel } from '../database/connection'
 import { checkForUpdates, downloadUpdate, installUpdate } from '../services/auto-update.service'
 import type {
   AdminResetPasswordInput,
@@ -42,8 +43,8 @@ export function registerPaymentHandlers(): void {
     { permission: P.PAYMENT_UPDATE },
     (id: number, i: PaymentInput) => paymentService.update(id, i)
   )
-  registerHandler(IPC.PAYMENT_DELETE, { permission: P.PAYMENT_DELETE }, (id: number) =>
-    paymentService.remove(id)
+  registerHandler(IPC.PAYMENT_CANCEL, { permission: P.PAYMENT_CANCEL }, (id: number, reason: string, updatedAt: number) =>
+    paymentService.cancel(id, reason, updatedAt)
   )
   registerHandler(IPC.PAYMENT_DEBTS, { permission: P.PAYMENT_VIEW }, (q: DebtQuery) =>
     paymentService.debts(q)
@@ -62,6 +63,17 @@ export function registerPaymentHandlers(): void {
   registerHandler(IPC.PAYMENT_TUITION_HISTORY, { permission: P.PAYMENT_VIEW }, (id: number) =>
     paymentService.tuitionHistory(id)
   )
+  registerHandler(
+    IPC.PAYMENT_TUITION_NOTICE,
+    { permission: P.PAYMENT_VIEW },
+    prepareTuitionNotice
+  )
+  registerHandler(
+    IPC.PAYMENT_SEPAY_EVENTS,
+    { permission: P.PAYMENT_VIEW },
+    listSepayTuitionEvents
+  )
+  registerHandler(IPC.PAYMENT_RESOLVE_SEPAY, { permission: P.PAYMENT_CREATE }, resolveSepay)
 }
 
 export function registerUserHandlers(): void {
@@ -150,7 +162,7 @@ export function registerSystemHandlers(): void {
   registerHandler(IPC.APP_INFO, { public: true }, () => ({
     version: app.getVersion(),
     platform: process.platform,
-    dbPath: getDbFilePath()
+    dbPath: getDatabaseLabel()
   }))
 
   registerHandler(IPC.APP_UPDATE_CHECK, { public: true }, () => checkForUpdates())

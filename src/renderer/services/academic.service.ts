@@ -27,6 +27,7 @@ import type {
   EnrollInput,
   UpdateEnrollmentInput,
   GenerateSessionsInput,
+  SchedulePreview,
   ImportResult,
   MarkAttendanceInput,
   MoveSessionInput,
@@ -108,6 +109,7 @@ export const scheduleService = {
     call(api().sessions.update(id, i)),
   remove: (id: number): Promise<boolean> => call(api().sessions.remove(id)),
   move: (i: MoveSessionInput): Promise<ClassSession> => call(api().sessions.move(i)),
+  preview: (i: GenerateSessionsInput): Promise<SchedulePreview> => call(api().sessions.preview(i)),
   generate: (i: GenerateSessionsInput): Promise<number> => call(api().sessions.generate(i))
 }
 

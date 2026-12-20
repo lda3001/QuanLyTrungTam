@@ -1,0 +1,20 @@
+npm notice run quanly-trungtam@1.0.4 test:settlement
+npm notice run esbuild server/settlement.test.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --alias:@main=./src/main --outfile=dist-server/settlement.test.mjs && node --test dist-server/settlement.test.mjs
+
+  dist-server\settlement.test.mjs  202.7kb
+
+Done in 41ms
+[db] Kết nối MySQL sẵn sàng: qltt_settlement_test_751b6e9c7edb3891
+▶ Quyết toán học phí trên MySQL
+  ✔ Ghi danh buổi 6, hủy trước và sau ngày vào lớp, học bù (70.1538ms)
+  ✔ Hủy phiếu có phân quyền, không mất lịch sử, hoàn nguyên công nợ và doanh thu đúng một lần (83.6425ms)
+  ✔ Hủy hết các buổi, chưa học và chưa thu tiền (78.0293ms)
+✔ Quyết toán học phí trên MySQL (3448.441ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4252.1649

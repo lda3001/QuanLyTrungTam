@@ -1,4 +1,5 @@
 import { MuiSelect as Select } from '@/components/common/MuiControls'
+import { RoomPicker } from '../rooms/RoomPicker'
 import { useEffect } from 'react'
 import { MuiTimePicker as TimePicker } from '@/components/common/MuiControls'
 import {
@@ -9,7 +10,7 @@ import {
   Drawer,
   Flex,
   Form,
-  Input,
+
   Row,
   Space,
   Spin,
@@ -66,7 +67,7 @@ export function ClassFormDrawer({ open, classId, onClose }: Props) {
   const queryClient = useQueryClient()
   const isEdit = classId !== null
 
-  const { control, handleSubmit, reset, formState } = useForm<ClassForm>({
+  const { control, handleSubmit, reset, formState, watch } = useForm<ClassForm>({
     resolver: zodResolver(classSchema),
     defaultValues: EMPTY
   })
@@ -182,13 +183,14 @@ export function ClassFormDrawer({ open, classId, onClose }: Props) {
                 name="status"
                 label="Trạng thái"
                 required
-                options={Object.entries(ClassStatusLabel).map(([value, label]) => ({
+                options={Object.entries(ClassStatusLabel).filter(([value]) => value !== 'cancelled' || classroom?.status === 'cancelled').map(([value, label]) => ({
                   value,
                   label
                 }))}
               />
             </Col>
 
+            {isEdit && <Col span={24}><Alert type="info" showIcon message="Để hủy lớp và quyết toán học phí, mở trang chi tiết lớp." style={{marginBottom:16}} /></Col>}
             <Col span={24}>
               <FormInput
                 control={control}
@@ -221,7 +223,7 @@ export function ClassFormDrawer({ open, classId, onClose }: Props) {
             </Col>
 
             <Col span={8}>
-              <FormInput control={control} name="room" label="Phòng học" placeholder="P.101" />
+              <Form.Item label="Phòng học"><Controller control={control} name="room" render={({field})=><RoomPicker value={field.value} onChange={field.onChange} limit={watch('maxStudents')} />} /></Form.Item>
             </Col>
             <Col span={8}>
               <FormDatePicker control={control} name="startDate" label="Ngày khai giảng" />
@@ -345,12 +347,7 @@ export function ClassFormDrawer({ open, classId, onClose }: Props) {
                         control={control}
                         name={`schedules.${index}.room`}
                         render={({ field: f }) => (
-                          <Input
-                            {...f}
-                            value={(f.value as string) ?? ''}
-                            placeholder="Phòng"
-                            style={{ flex: 1, minWidth: 0 }}
-                          />
+                          <RoomPicker value={f.value} onChange={f.onChange} placeholder="Phòng" limit={watch('maxStudents')} />
                         )}
                       />
                       <Button

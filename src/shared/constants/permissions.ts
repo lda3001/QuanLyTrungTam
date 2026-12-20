@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   STUDENT_DELETE: 'student:delete',
   STUDENT_IMPORT: 'student:import',
   STUDENT_EXPORT: 'student:export',
+  STUDENT_ZALO_CHAT: 'student:zalo-chat',
 
   // Giáo viên
   TEACHER_VIEW: 'teacher:view',
@@ -45,7 +46,7 @@ export const PERMISSIONS = {
   PAYMENT_CREATE: 'payment:create',
   PAYMENT_UPDATE: 'payment:update',
   PAYMENT_TUITION_UPDATE: 'payment:tuition-update',
-  PAYMENT_DELETE: 'payment:delete',
+  PAYMENT_CANCEL: 'payment:cancel',
   PAYMENT_PRINT: 'payment:print',
 
   // Lịch học
@@ -90,7 +91,8 @@ export const PERMISSION_GROUPS: { key: string; label: string; permissions: Permi
       PERMISSIONS.STUDENT_UPDATE,
       PERMISSIONS.STUDENT_DELETE,
       PERMISSIONS.STUDENT_IMPORT,
-      PERMISSIONS.STUDENT_EXPORT
+      PERMISSIONS.STUDENT_EXPORT,
+      PERMISSIONS.STUDENT_ZALO_CHAT
     ]
   },
   {
@@ -138,7 +140,7 @@ export const PERMISSION_GROUPS: { key: string; label: string; permissions: Permi
       PERMISSIONS.PAYMENT_CREATE,
       PERMISSIONS.PAYMENT_UPDATE,
       PERMISSIONS.PAYMENT_TUITION_UPDATE,
-      PERMISSIONS.PAYMENT_DELETE,
+      PERMISSIONS.PAYMENT_CANCEL,
       PERMISSIONS.PAYMENT_PRINT
     ]
   },
@@ -178,6 +180,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'student:delete': 'Xoá học viên',
   'student:import': 'Nhập Excel',
   'student:export': 'Xuất Excel',
+  'student:zalo-chat': 'Chat Zalo với học viên',
   'teacher:view': 'Xem giáo viên',
   'teacher:create': 'Thêm giáo viên',
   'teacher:update': 'Sửa giáo viên',
@@ -198,7 +201,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'payment:create': 'Lập phiếu thu',
   'payment:update': 'Sửa phiếu thu',
   'payment:tuition-update': 'Sửa học phí học viên',
-  'payment:delete': 'Xoá phiếu thu',
+  'payment:cancel': 'Hủy phiếu thu',
   'payment:print': 'In / xuất PDF phiếu thu',
   'schedule:view': 'Xem lịch học',
   'schedule:manage': 'Quản lý lịch học',

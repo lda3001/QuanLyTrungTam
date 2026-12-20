@@ -72,13 +72,13 @@ export function buildReceiptHtml(data: ReceiptData): string {
       ${center.centerTaxCode ? `<div class="muted">MST: ${esc(center.centerTaxCode)}</div>` : ''}
     </div>
     <div class="right">
-      <div class="bold">Mẫu số 01-TT</div>
+      <div class="bold">${payment.refund ? 'Hoàn học phí' : 'Mẫu số 01-TT'}</div>
       <div class="muted">Số: ${esc(payment.code)}</div>
     </div>
   </div>
 
   <div class="center" style="margin-top:18px">
-    <div class="title">Phiếu thu học phí</div>
+    <div class="title">Phiếu ${payment.refund ? 'hoàn' : 'thu'} học phí</div>
     <div class="sub">Ngày ${esc(formatDate(payment.paidDate))}</div>
   </div>
 
@@ -87,7 +87,7 @@ export function buildReceiptHtml(data: ReceiptData): string {
       &nbsp;&nbsp; Mã HV: <span class="bold">${esc(student.code)}</span></div>
     <div class="field">Điện thoại: ${esc(student.phone || '—')}</div>
     <div class="field">Địa chỉ: ${esc(student.address || '—')}</div>
-    <div class="field">Nội dung: Thu học phí lớp <span class="bold">${esc(data.className || '—')}</span>
+    <div class="field">Nội dung: ${payment.refund ? 'Hoàn' : 'Thu'} học phí lớp <span class="bold">${esc(data.className || '—')}</span>
       ${data.courseName ? `— khoá ${esc(data.courseName)}` : ''}</div>
     <div class="field">Hình thức thanh toán: ${esc(PaymentMethodLabel[payment.method])}</div>
   </div>
@@ -109,7 +109,7 @@ export function buildReceiptHtml(data: ReceiptData): string {
         <td class="num">${esc(formatCurrency(totals.remaining))}</td>
       </tr>
       <tr>
-        <td class="bold">Số tiền thu lần này</td>
+        <td class="bold">Số tiền ${payment.refund ? 'hoàn' : 'thu'} lần này</td>
         <td class="num bold" colspan="3">${esc(formatCurrency(payment.amount))}</td>
       </tr>
     </tbody>
@@ -122,13 +122,13 @@ export function buildReceiptHtml(data: ReceiptData): string {
 
   <div class="sign">
     <div>
-      <div class="role">Người nộp tiền</div>
+      <div class="role">Người ${payment.refund ? 'nhận' : 'nộp'} tiền</div>
       <div class="hint">(Ký, ghi rõ họ tên)</div>
       <div class="space"></div>
       <div>${esc(student.fullName)}</div>
     </div>
     <div>
-      <div class="role">Người thu tiền</div>
+      <div class="role">Người ${payment.refund ? 'chi' : 'thu'} tiền</div>
       <div class="hint">(Ký, ghi rõ họ tên)</div>
       <div class="space"></div>
       <div>${esc(data.cashierName)}</div>
@@ -137,7 +137,7 @@ export function buildReceiptHtml(data: ReceiptData): string {
 
   <div class="muted" style="margin-top:24px">In lúc ${esc(formatDateTime(data.printedAt))}</div>`
 
-  return wrap(`Phieu-thu-${payment.code}`, body)
+  return wrap(`Phieu-${payment.refund ? 'hoan' : 'thu'}-${payment.code}`, body)
 }
 
 export interface ReportPrintColumn {

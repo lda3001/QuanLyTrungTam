@@ -9,7 +9,7 @@ import react from '@vitejs/plugin-react'
  *  - renderer: ứng dụng React (chạy trong Chromium) -> out/renderer
  *
  * externalizeDepsPlugin() giữ các package trong "dependencies" ở dạng require()
- * thay vì bundle vào file — bắt buộc với native module như better-sqlite3.
+ * thay vì gộp các dependency vào bundle main.
  */
 export default defineConfig({
   main: {

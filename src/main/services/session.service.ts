@@ -1,47 +1,72 @@
 import { sessionRepository } from '../repositories/session.repository'
 import { audit } from './audit'
 import type { ClassSession, ClassSessionDetail } from '@shared/types/entities'
-import type { GenerateSessionsInput, MoveSessionInput, SessionInput, SessionQuery } from '@shared/types/dto'
+import type {
+  GenerateSessionsInput,
+  MoveSessionInput,
+  SessionInput,
+  SessionQuery
+} from '@shared/types/dto'
 
 export class ClassSessionService {
-  list(query: SessionQuery): ClassSessionDetail[] {
+  async list(query: SessionQuery): Promise<ClassSessionDetail[]> {
     return sessionRepository.list(query ?? {})
   }
 
-  get(id: number): ClassSessionDetail {
+  async get(id: number): Promise<ClassSessionDetail> {
     return sessionRepository.detail(id)
   }
 
-  create(input: SessionInput): ClassSession {
-    const s = sessionRepository.create(input)
-    audit('create', 'class_sessions', s.id, `Thêm buổi học ngày ${s.sessionDate} (${s.startTime}–${s.endTime})`)
+  async create(input: SessionInput): Promise<ClassSession> {
+    const s = await sessionRepository.create(input)
+    await audit(
+      'create',
+      'class_sessions',
+      s.id,
+      `Thêm buổi học ngày ${s.sessionDate} (${s.startTime}–${s.endTime})`
+    )
     return s
   }
 
-  update(id: number, input: SessionInput): ClassSession {
-    const s = sessionRepository.update(id, input)
-    audit('update', 'class_sessions', s.id, `Cập nhật buổi học ngày ${s.sessionDate}`)
+  async update(id: number, input: SessionInput): Promise<ClassSession> {
+    const s = await sessionRepository.update(id, input)
+    await audit('update', 'class_sessions', s.id, `Cập nhật buổi học ngày ${s.sessionDate}`)
     return s
   }
 
-  remove(id: number): boolean {
-    const s = sessionRepository.findByIdOrFail(id, 'Buổi học')
-    sessionRepository.assertDeletable(id)
-    const done = sessionRepository.softDelete(id)
-    if (done) audit('delete', 'class_sessions', id, `Xoá buổi học ngày ${s.sessionDate}`)
+  async remove(id: number): Promise<boolean> {
+    const s = await sessionRepository.findByIdOrFail(id, 'Buổi học')
+    await sessionRepository.assertDeletable(id)
+    const done = await sessionRepository.softDelete(id)
+    if (done) await audit('delete', 'class_sessions', id, `Xoá buổi học ngày ${s.sessionDate}`)
     return done
   }
 
   /** Kéo–thả trên lịch */
-  move(input: MoveSessionInput): ClassSession {
-    const s = sessionRepository.move(input)
-    audit('move', 'class_sessions', s.id, `Dời buổi học sang ${s.sessionDate} ${s.startTime}–${s.endTime}`)
+  async move(input: MoveSessionInput): Promise<ClassSession> {
+    const s = await sessionRepository.move(input)
+    await audit(
+      'move',
+      'class_sessions',
+      s.id,
+      `Dời buổi học sang ${s.sessionDate} ${s.startTime}–${s.endTime}`
+    )
     return s
   }
 
-  generate(input: GenerateSessionsInput): number {
-    const count = sessionRepository.generate(input)
-    audit('generate', 'class_sessions', input.classId, `Sinh ${count} buổi học cho lớp #${input.classId}`)
+  preview(input: GenerateSessionsInput) {
+    return sessionRepository.preview(input)
+  }
+
+  async generate(input: GenerateSessionsInput): Promise<number> {
+    const count = await sessionRepository.generate(input)
+    await audit(
+      'generate',
+      'class_sessions',
+      input.classId,
+      `Sinh ${count} buổi học cho lớp #${input.classId}`,
+      { choices: input.choices, weekdaysOnly: input.weekdaysOnly }
+    )
     return count
   }
 }

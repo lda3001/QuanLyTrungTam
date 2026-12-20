@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Avatar,
   Card,
@@ -16,12 +16,22 @@ import {
   Timeline,
   Typography
 } from 'antd'
-import { ArrowLeftOutlined, BookOutlined, DollarOutlined, HistoryOutlined, UserOutlined } from '@ant-design/icons'
+import {
+  ArrowLeftOutlined,
+  BookOutlined,
+  DollarOutlined,
+  HistoryOutlined,
+  MessageOutlined,
+  UserOutlined
+} from '@ant-design/icons'
 import { Button } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { PageHeader } from '@/components/common/PageHeader'
 import { PageSkeleton, StatusTag } from '@/components/common'
 import { attendanceService, studentService } from '@/services/academic.service'
+import { usePermission } from '@/hooks/usePermission'
+import { PERMISSIONS } from '@shared/constants/permissions'
+import { messagePath, studentMessageRecipients } from '@/utils/zalo-links'
 import { colorFromString, formatCurrency, formatDate, formatDateTime, initials } from '@/utils/format'
 import {
   EnrollmentStatusLabel,
@@ -42,6 +52,7 @@ import type { EnrollmentDetail, PaymentDetail } from '@shared/types/entities'
 export default function StudentDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { can } = usePermission()
   const studentId = Number(id)
 
   const studentQuery = useQuery({
@@ -174,7 +185,9 @@ export default function StudentDetailPage() {
       dataIndex: 'amount',
       width: 140,
       align: 'right' as const,
-      render: (v: number) => <Typography.Text strong>{formatCurrency(v)}</Typography.Text>
+      render: (v: number, row: PaymentDetail) => (
+        <Typography.Text strong type={row.status==='cancelled'?'secondary':undefined}>{row.status === 'cancelled' ? 'Đã hủy ' : row.status === 'refunded' ? 'Hoàn ' : ''}{formatCurrency(v)}</Typography.Text>
+      )
     },
     {
       title: 'Hình thức',
@@ -185,6 +198,10 @@ export default function StudentDetailPage() {
     { title: 'Người thu', dataIndex: 'createdByName', width: 160, render: (v: string | null) => v ?? '—' }
   ]
 
+  const messageRecipients = can(PERMISSIONS.STUDENT_ZALO_CHAT) ? studentMessageRecipients(student) : []
+  const studentContact = messageRecipients.find(({ recipient }) => recipient === 'student')
+  const guardianContact = messageRecipients.find(({ recipient }) => recipient === 'guardian')
+
   return (
     <>
       <PageHeader
@@ -192,9 +209,20 @@ export default function StudentDetailPage() {
         subtitle={`Mã học viên: ${student.code}`}
         breadcrumbs={[{ title: 'Đào tạo' }, { title: 'Học viên', href: '/students' }, { title: student.fullName }]}
         extra={
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/students')}>
-            Quay lại danh sách
-          </Button>
+          <>
+            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/students')}>
+              Quay lại danh sách
+            </Button>
+            {messageRecipients[0] && (
+              <Button
+                type="primary"
+                icon={<MessageOutlined />}
+                onClick={() => navigate(messagePath(student.id, messageRecipients[0].recipient))}
+              >
+                Liên hệ Zalo
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -225,11 +253,26 @@ export default function StudentDetailPage() {
               <Descriptions.Item label="Lớp (ở trường)">
                 {student.schoolClass ? <Tag color="geekblue">{student.schoolClass}</Tag> : '—'}
               </Descriptions.Item>
-              <Descriptions.Item label="Điện thoại">{student.phone ?? '—'}</Descriptions.Item>
+              <Descriptions.Item label="Điện thoại">
+                {studentContact ? (
+                  <Link to={messagePath(student.id, 'student')} aria-label={`Nhắn Zalo cho ${student.fullName}`}>
+                    {studentContact.phone}
+                  </Link>
+                ) : (student.phone ?? '—')}
+              </Descriptions.Item>
               <Descriptions.Item label="Email">{student.email ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Địa chỉ">{student.address ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Người giám hộ">
-                {student.guardianName ? `${student.guardianName}${student.guardianPhone ? ` — ${student.guardianPhone}` : ''}` : '—'}
+                {(student.guardianName || student.guardianPhone) ? (
+                  <Space wrap size={6}>
+                    {student.guardianName}
+                    {guardianContact ? (
+                      <Link to={messagePath(student.id, 'guardian')} aria-label="Nhắn Zalo cho người giám hộ">
+                        {guardianContact.phone}
+                      </Link>
+                    ) : student.guardianPhone}
+                  </Space>
+                ) : '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Ghi chú">{student.note ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Ngày tạo">{formatDateTime(student.createdAt)}</Descriptions.Item>
@@ -392,11 +435,12 @@ export default function StudentDetailPage() {
                             )
                           })),
                           ...payments.map((p) => ({
-                            color: 'green',
+                            color: p.status==='cancelled' ? 'gray' : 'green',
                             children: (
                               <>
                                 <Typography.Text strong>
-                                  Đóng học phí {formatCurrency(p.amount)}
+                                  {p.status === 'cancelled' ? 'Phiếu đã hủy' : p.status === 'refunded' ? 'Hoàn học phí' : 'Đóng học phí'} {formatCurrency(p.amount)}
+                                  {p.status==='cancelled' && <div>{p.cancelledByName} · {formatDateTime(p.cancelledAt)} · {p.cancelReason}</div>}
                                 </Typography.Text>
                                 <br />
                                 <Space size={6}>

@@ -1,5 +1,6 @@
 import { MuiSelect as Select } from '@/components/common/MuiControls'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Button,
   Card,
@@ -14,7 +15,7 @@ import {
   Typography
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { AuditOutlined, DollarOutlined, EditOutlined, FileExcelOutlined } from '@ant-design/icons'
+import { AuditOutlined, DollarOutlined, EditOutlined, FileExcelOutlined, MessageOutlined } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
 import { PageHeader } from '@/components/common/PageHeader'
 import { DataTable } from '@/components/common/DataTable'
@@ -26,6 +27,8 @@ import { useExport } from '@/hooks/useExport'
 import { paymentService } from '@/services/admin.service'
 import { classService, courseService } from '@/services/academic.service'
 import { formatCurrency } from '@/utils/format'
+import { messagePath } from '@/utils/zalo-links'
+import { normalizeZaloPhone } from '@shared/utils/zalo-phone'
 import { PaymentStatusColor, PaymentStatusLabel } from '@shared/constants/enums'
 import { PERMISSIONS } from '@shared/constants/permissions'
 import type { DebtRow } from '@shared/types/dto'
@@ -41,6 +44,7 @@ import type { DebtRow } from '@shared/types/dto'
  */
 export default function DebtsPage() {
   const { exportExcel, exporting } = useExport()
+  const navigate = useNavigate()
 
   const [modalOpen, setModalOpen] = useState(false)
   const [preset, setPreset] = useState<{ studentId: number; enrollmentId: number } | null>(null)
@@ -55,12 +59,13 @@ export default function DebtsPage() {
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['debts', table.query],
     queryFn: () => paymentService.debts(table.query),
+    refetchInterval: 30_000,
     placeholderData: (prev) => prev
   })
 
   const { data: classOptions = [] } = useQuery({
-    queryKey: ['class-options'],
-    queryFn: () => classService.options(),
+    queryKey: ['class-options', 'debts'],
+    queryFn: () => classService.options(true),
     staleTime: 5 * 60_000
   })
 
@@ -210,11 +215,22 @@ export default function DebtsPage() {
     {
       title: '',
       key: 'actions',
-      width: 210,
+      width: 255,
       fixed: 'right',
       align: 'center',
       render: (_, row) => (
         <Space size={6}>
+          {!row.settled && row.remaining > 0 && normalizeZaloPhone(row.studentPhone) && (
+            <Can permission={PERMISSIONS.STUDENT_ZALO_CHAT}>
+              <Button
+                size="small"
+                icon={<MessageOutlined />}
+                aria-label="Nhắn học phí"
+                title="Nhắn học phí"
+                onClick={() => navigate(`${messagePath(row.studentId, 'student')}&tuitionEnrollment=${row.enrollmentId}`)}
+              />
+            </Can>
+          )}
           {row.remaining > 0 && (
             <Can permission={PERMISSIONS.PAYMENT_CREATE}>
               <Button
@@ -230,11 +246,11 @@ export default function DebtsPage() {
               </Button>
             </Can>
           )}
-          <Can permission={PERMISSIONS.PAYMENT_TUITION_UPDATE}>
+          {!row.settled && <Can permission={PERMISSIONS.PAYMENT_TUITION_UPDATE}>
             <Button size="small" icon={<EditOutlined />} onClick={() => setTuitionRow(row)}>
               Sửa học phí
             </Button>
-          </Can>
+          </Can>}
         </Space>
       )
     }

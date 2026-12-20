@@ -1,0 +1,23 @@
+npm notice run quanly-trungtam@1.0.4 test:schedule
+npm notice run esbuild server/schedule.test.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --alias:@main=./src/main --outfile=dist-server/schedule.test.mjs && node --test dist-server/schedule.test.mjs
+
+  dist-server\schedule.test.mjs  117.2kb
+
+Done in 56ms
+[db] Kết nối MySQL sẵn sàng: qltt_schedule_test_9869d321cf22e2af
+▶ Sinh lịch và xử lý trùng trên MySQL
+  ✔ Phòng, giáo viên, học viên, ngày vào lớp và buổi hủy (18.8613ms)
+  ✔ Không cho đổi sang giờ sai hoặc đổi phòng khi vẫn trùng học viên (6.4085ms)
+  ✔ Dời ngày trống gần nhất, giới hạn theo lịch tuần và ngày kết thúc (15.0341ms)
+  ✔ Kiểm tra lại trước khi ghi, đổi phòng, giờ, dời và bỏ qua, chống lưu hai lần (34.4366ms)
+  ✔ Sinh lại chỉ đề xuất buổi đã bỏ qua (12.577ms)
+  ✔ Chặn trùng trong cùng lớp dù chưa có phòng hoặc giáo viên (14.3194ms)
+✔ Sinh lịch và xử lý trùng trên MySQL (3144.1674ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4279.238

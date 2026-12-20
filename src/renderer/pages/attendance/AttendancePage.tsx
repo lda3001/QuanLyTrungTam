@@ -108,7 +108,8 @@ export default function AttendancePage() {
     ]
   }, [classOptions, selectedClass])
 
-  const isReadOnly = selectedClass?.status === ClassStatus.FINISHED
+  const isReadOnly = selectedClass?.status === ClassStatus.FINISHED ||
+    selectedClass?.status === ClassStatus.CANCELLED
 
   const { data: sessions = [], isFetching: loadingSessions } = useQuery({
     queryKey: ['class-sessions', classId],

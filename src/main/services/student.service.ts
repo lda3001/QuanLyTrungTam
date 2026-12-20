@@ -8,63 +8,75 @@ import type { ImportResult, StudentImportRow, StudentInput, StudentQuery } from 
 import { Gender, StudentStatus } from '@shared/constants/enums'
 
 export class StudentService {
-  list(query: StudentQuery): PageResult<Student> {
+  async list(query: StudentQuery): Promise<PageResult<Student>> {
     return studentRepository.list(query ?? {})
   }
 
-  get(id: number): Student {
+  async get(id: number): Promise<Student> {
     return studentRepository.findByIdOrFail(id, 'Học viên')
   }
 
-  create(input: StudentInput): Student {
+  async create(input: StudentInput): Promise<Student> {
     this.validate(input)
-    const prefix = settingRepository.getValue('studentPrefix', 'HV')
-    const student = studentRepository.create(input, prefix)
-    audit('create', 'students', student.id, `Thêm học viên ${student.code} — ${student.fullName}`)
+    const prefix = await settingRepository.getValue('studentPrefix', 'HV')
+    const student = await studentRepository.create(input, prefix)
+    await audit(
+      'create',
+      'students',
+      student.id,
+      `Thêm học viên ${student.code} — ${student.fullName}`
+    )
     return student
   }
 
-  update(id: number, input: StudentInput): Student {
+  async update(id: number, input: StudentInput): Promise<Student> {
     this.validate(input)
-    const student = studentRepository.update(id, input)
-    audit('update', 'students', student.id, `Cập nhật học viên ${student.code} — ${student.fullName}`)
+    const student = await studentRepository.update(id, input)
+    await audit(
+      'update',
+      'students',
+      student.id,
+      `Cập nhật học viên ${student.code} — ${student.fullName}`
+    )
     return student
   }
 
-  remove(id: number): boolean {
-    const student = studentRepository.findByIdOrFail(id, 'Học viên')
-    studentRepository.assertDeletable(id)
-    const done = studentRepository.softDelete(id)
-    if (done) audit('delete', 'students', id, `Xoá học viên ${student.code} — ${student.fullName}`)
+  async remove(id: number): Promise<boolean> {
+    const student = await studentRepository.findByIdOrFail(id, 'Học viên')
+    await studentRepository.assertDeletable(id)
+    const done = await studentRepository.softDelete(id)
+    if (done)
+      await audit('delete', 'students', id, `Xoá học viên ${student.code} — ${student.fullName}`)
     return done
   }
 
-  bulkRemove(ids: number[]): number {
-    for (const id of ids) studentRepository.assertDeletable(id)
-    const count = studentRepository.softDeleteMany(ids)
-    audit('delete', 'students', null, `Xoá ${count} học viên`, { ids })
+  async bulkRemove(ids: number[]): Promise<number> {
+    for (const id of ids) await studentRepository.assertDeletable(id)
+    const count = await studentRepository.softDeleteMany(ids)
+    await audit('delete', 'students', null, `Xoá ${count} học viên`, { ids })
     return count
   }
 
-  options(keyword?: string): SelectOption[] {
+  async options(keyword?: string): Promise<SelectOption[]> {
     return studentRepository.options(keyword)
   }
 
-  schoolClasses(): string[] {
+  async schoolClasses(): Promise<string[]> {
     return studentRepository.schoolClasses()
   }
 
-  enrollments(studentId: number): EnrollmentDetail[] {
+  async enrollments(studentId: number): Promise<EnrollmentDetail[]> {
     return studentRepository.enrollments(studentId)
   }
 
-  payments(studentId: number): PaymentDetail[] {
+  async payments(studentId: number): Promise<PaymentDetail[]> {
     return studentRepository.payments(studentId)
   }
 
   private validate(input: StudentInput): void {
     if (!input.fullName?.trim()) throw AppError.validation('Họ tên không được để trống.')
-    if (input.fullName.trim().length > 100) throw AppError.validation('Họ tên quá dài (tối đa 100 ký tự).')
+    if (input.fullName.trim().length > 100)
+      throw AppError.validation('Họ tên quá dài (tối đa 100 ký tự).')
 
     if (input.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
       throw AppError.validation('Email không hợp lệ.')
@@ -87,8 +99,8 @@ export class StudentService {
    * Kết quả trả về gồm số dòng thành công và chi tiết lỗi theo số dòng để
    * người dùng sửa đúng chỗ trong file gốc.
    */
-  importRows(rows: StudentImportRow[]): ImportResult {
-    const prefix = settingRepository.getValue('studentPrefix', 'HV')
+  async importRows(rows: StudentImportRow[]): Promise<ImportResult> {
+    const prefix = await settingRepository.getValue('studentPrefix', 'HV')
     const result: ImportResult = { total: rows.length, inserted: 0, failed: 0, errors: [] }
 
     if (rows.length > 5000) {
@@ -97,7 +109,7 @@ export class StudentService {
 
     const seenCodes = new Set<string>()
 
-    rows.forEach((row, index) => {
+    for (const [index, row] of rows.entries()) {
       // +2 vì hàng 1 là tiêu đề, và Excel đánh số từ 1
       const rowNumber = index + 2
       try {
@@ -125,7 +137,7 @@ export class StudentService {
         }
 
         this.validate(input)
-        studentRepository.create(input, prefix)
+        await studentRepository.create(input, prefix)
         result.inserted++
       } catch (err) {
         result.failed++
@@ -134,11 +146,17 @@ export class StudentService {
           message: err instanceof Error ? err.message : String(err)
         })
       }
-    })
+    }
 
-    audit('import', 'students', null, `Nhập Excel: ${result.inserted}/${result.total} học viên`, {
-      failed: result.failed
-    })
+    await audit(
+      'import',
+      'students',
+      null,
+      `Nhập Excel: ${result.inserted}/${result.total} học viên`,
+      {
+        failed: result.failed
+      }
+    )
     return result
   }
 }

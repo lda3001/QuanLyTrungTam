@@ -17,7 +17,7 @@ const repository = 'lda3001/QuanLyTrungTam'
 
 if (!npmCli) throw new Error('Hãy chạy bằng npm.cmd run build:github-update.')
 if (shouldPublish) await ensureGhAvailable()
-await execFileAsync(process.execPath, [npmCli, 'run', 'build'], { cwd: root, maxBuffer: 20 * 1024 * 1024 })
+await execFileAsync(process.execPath, [npmCli, 'run', 'build:web'], { cwd: root, maxBuffer: 20 * 1024 * 1024 })
 await rm(release, { recursive: true, force: true })
 await mkdir(payload, { recursive: true })
 await cp(join(root, 'dist-web'), join(payload, 'dist-web'), { recursive: true })

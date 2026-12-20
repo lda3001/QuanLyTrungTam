@@ -7,6 +7,8 @@ import {
   CheckSquareOutlined,
   DashboardOutlined,
   DollarOutlined,
+  HomeOutlined,
+  MessageOutlined,
   ReadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -24,7 +26,7 @@ export interface MenuNode {
   icon?: ReactNode
   path?: string
   /** Quyền tối thiểu để nhìn thấy mục này */
-  permission?: Permission
+  permission?: Permission | readonly Permission[]
   children?: MenuNode[]
 }
 
@@ -41,6 +43,13 @@ export const MENU_TREE: MenuNode[] = [
     icon: <DashboardOutlined />,
     path: '/dashboard',
     permission: PERMISSIONS.DASHBOARD_VIEW
+  },
+  {
+    key: 'messages',
+    label: 'Tin nhắn',
+    icon: <MessageOutlined />,
+    path: '/messages',
+    permission: [PERMISSIONS.STUDENT_VIEW, PERMISSIONS.STUDENT_ZALO_CHAT]
   },
   {
     key: 'academic',
@@ -74,6 +83,13 @@ export const MENU_TREE: MenuNode[] = [
         icon: <BankOutlined />,
         path: '/classes',
         permission: PERMISSIONS.CLASS_VIEW
+      },
+      {
+        key: 'rooms',
+        label: 'Phòng học',
+        icon: <HomeOutlined />,
+        path: '/rooms',
+        permission: PERMISSIONS.SCHEDULE_VIEW
       }
     ]
   },
@@ -182,7 +198,8 @@ export function filterMenuByPermission(
       if (children.length > 0) result.push({ ...node, children })
       continue
     }
-    if (!node.permission || can(node.permission)) result.push(node)
+    const required = typeof node.permission === 'string' ? [node.permission] : node.permission
+    if (!required || required.every(can)) result.push(node)
   }
 
   return result

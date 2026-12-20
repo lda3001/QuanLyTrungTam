@@ -5,6 +5,12 @@
  * Quy ước: `<domain>:<action>`
  */
 export const IPC = {
+  ZALO_STATUS: 'zalo:status',
+  ZALO_INBOX: 'zalo:inbox',
+  ZALO_START_QR: 'zalo:start-qr',
+  ZALO_QR_STATUS: 'zalo:qr-status',
+  ZALO_DISCONNECT: 'zalo:disconnect',
+
   // Auth
   AUTH_LOGIN: 'auth:login',
   AUTH_LOGOUT: 'auth:logout',
@@ -26,6 +32,13 @@ export const IPC = {
   STUDENT_IMPORT_TEMPLATE: 'student:import-template',
   STUDENT_CLASSES: 'student:classes',
   STUDENT_PAYMENTS: 'student:payments',
+  STUDENT_ZALO_RESOLVE: 'student:zalo-resolve',
+  STUDENT_ZALO_PROFILE: 'student:zalo-profile',
+  STUDENT_ZALO_STICKERS: 'student:zalo-stickers',
+  STUDENT_ZALO_HISTORY: 'student:zalo-history',
+  STUDENT_ZALO_SEND: 'student:zalo-send',
+  STUDENT_ZALO_FRIEND_STATUS: 'student:zalo-friend-status',
+  STUDENT_ZALO_FRIEND_INVITE: 'student:zalo-friend-invite',
 
   // Teacher
   TEACHER_LIST: 'teacher:list',
@@ -44,6 +57,7 @@ export const IPC = {
   COURSE_OPTIONS: 'course:options',
 
   // Class
+  CLASS_SETTLEMENT: 'class:settlement',
   CLASS_LIST: 'class:list',
   CLASS_GET: 'class:get',
   CLASS_CREATE: 'class:create',
@@ -66,6 +80,10 @@ export const IPC = {
   SESSION_UPDATE: 'session:update',
   SESSION_DELETE: 'session:delete',
   SESSION_MOVE: 'session:move',
+  ROOM_LIST: 'room:list',
+  ROOM_SAVE: 'room:save',
+  ROOM_BOOKINGS: 'room:bookings',
+  SESSION_PREVIEW: 'session:preview',
   SESSION_GENERATE: 'session:generate',
 
   // Attendance
@@ -81,12 +99,15 @@ export const IPC = {
   PAYMENT_GET: 'payment:get',
   PAYMENT_CREATE: 'payment:create',
   PAYMENT_UPDATE: 'payment:update',
-  PAYMENT_DELETE: 'payment:delete',
+  PAYMENT_CANCEL: 'payment:cancel',
   PAYMENT_DEBTS: 'payment:debts',
   PAYMENT_RECEIPT: 'payment:receipt',
   PAYMENT_STUDENT_ENROLLMENTS: 'payment:student-enrollments',
   PAYMENT_TUITION_ADJUST: 'payment:tuition-adjust',
   PAYMENT_TUITION_HISTORY: 'payment:tuition-history',
+  PAYMENT_TUITION_NOTICE: 'payment:tuition-notice',
+  PAYMENT_SEPAY_EVENTS: 'payment:sepay-events',
+  PAYMENT_RESOLVE_SEPAY: 'payment:resolve-sepay',
 
   // User & Role
   USER_LIST: 'user:list',

@@ -18,7 +18,6 @@ import { StartupScreen } from '@/components/system/StartupScreen'
 /**
  * Cấu hình React Query cho ứng dụng desktop.
  *
- * Khác với web: dữ liệu nằm ngay trên máy, truy vấn SQLite mất vài mili giây.
  * Vì vậy staleTime để ngắn (30s) — luôn đủ mới mà vẫn tránh gọi lại liên tục
  * khi người dùng chuyển qua lại giữa các tab.
  */

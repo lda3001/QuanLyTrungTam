@@ -29,20 +29,18 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
    * kể cả người chưa được điểm danh — giáo viên mở lên là thấy đủ danh sách,
    * mặc định trạng thái "có mặt" ở phía UI.
    */
-  bySession(sessionId: number): AttendanceDetail[] {
-    const session = this.sqlite
-      .prepare(
-        `SELECT cs.class_id AS classId, cl.status AS classStatus
+  async bySession(sessionId: number): Promise<AttendanceDetail[]> {
+    const session = await this.queryOne<{ classId: number; classStatus: string }>(
+      `SELECT cs.class_id AS classId, cl.status AS classStatus
          FROM class_sessions cs
          JOIN classes cl ON cl.id = cs.class_id
-         WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL`
-      )
-      .get(sessionId) as { classId: number; classStatus: string } | undefined
+         WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL`,
+      sessionId
+    )
     if (!session) throw AppError.notFound('Buổi học')
 
-    return this.sqlite
-      .prepare(
-        `SELECT
+    return await this.queryRows<AttendanceDetail>(
+      `SELECT
            COALESCE(a.id, 0) AS id,
            ? AS sessionId,
            s.id AS studentId,
@@ -61,30 +59,36 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
          WHERE e.class_id = ? AND e.deleted_at IS NULL
            AND (
              e.status = 'studying'
-             OR (? = 'finished' AND (e.status = 'completed' OR a.id IS NOT NULL))
+             OR (? IN ('finished','cancelled') AND (e.status = 'completed' OR a.id IS NOT NULL))
            )
-         ORDER BY s.full_name`
-      )
-      .all(sessionId, sessionId, session.classId, session.classStatus) as AttendanceDetail[]
+         ORDER BY s.full_name`,
+      sessionId,
+      sessionId,
+      session.classId,
+      session.classStatus
+    )
   }
 
   /**
    * Ghi điểm danh. Dùng UPSERT theo cặp (session_id, student_id) nên điểm danh
    * lại nhiều lần vẫn chỉ có một dòng — lịch sử sửa nằm ở bảng logs.
    */
-  mark(input: MarkAttendanceInput, markedBy: number | null): number {
-    return this.transaction(() => {
-      const session = this.sqlite
-        .prepare(
-          `SELECT cs.id, cs.status, cs.session_date AS sessionDate, cl.status AS classStatus
+  async mark(input: MarkAttendanceInput, markedBy: number | null): Promise<number> {
+    return this.transaction(async () => {
+      const session = await this.queryOne<{
+        id: number
+        status: string
+        sessionDate: string
+        classStatus: string
+      }>(
+        `SELECT cs.id, cs.status, cs.session_date AS sessionDate, cl.status AS classStatus
            FROM class_sessions cs
            JOIN classes cl ON cl.id = cs.class_id
-           WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL`
-        )
-        .get(input.sessionId) as
-        { id: number; status: string; sessionDate: string; classStatus: string } | undefined
+           WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL FOR UPDATE OF cs`,
+        input.sessionId
+      )
       if (!session) throw AppError.notFound('Buổi học')
-      if (session.classStatus === 'finished') {
+      if (['finished','cancelled'].includes(session.classStatus)) {
         throw AppError.conflict(
           'Lớp học đã kết thúc. Điểm danh cũ chỉ được phép xem và xuất dữ liệu.'
         )
@@ -99,21 +103,20 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       }
 
       const now = Date.now()
-      const upsert = this.sqlite.prepare(
-        `INSERT INTO attendance
+      const upsert = `INSERT INTO attendance
           (session_id, student_id, status, note, marked_by, marked_at, created_at, updated_at, deleted_at)
          VALUES (?,?,?,?,?,?,?,?,NULL)
-         ON CONFLICT(session_id, student_id) DO UPDATE SET
-           status = excluded.status,
-           note = excluded.note,
-           marked_by = excluded.marked_by,
-           marked_at = excluded.marked_at,
-           updated_at = excluded.updated_at,
+         ON DUPLICATE KEY UPDATE
+           status = VALUES(status),
+           note = VALUES(note),
+           marked_by = VALUES(marked_by),
+           marked_at = VALUES(marked_at),
+           updated_at = VALUES(updated_at),
            deleted_at = NULL`
-      )
 
       for (const item of input.items) {
-        upsert.run(
+        await this.execute(
+          upsert,
           input.sessionId,
           item.studentId,
           item.status,
@@ -126,11 +129,11 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       }
 
       // Điểm danh xong nghĩa là buổi học đã diễn ra
-      this.sqlite
-        .prepare(
-          `UPDATE class_sessions SET status = 'done', updated_at = ? WHERE id = ? AND status = 'scheduled'`
-        )
-        .run(now, input.sessionId)
+      await this.execute(
+        `UPDATE class_sessions SET status = 'done', updated_at = ? WHERE id = ? AND status = 'scheduled'`,
+        now,
+        input.sessionId
+      )
 
       return input.items.length
     })
@@ -144,16 +147,14 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
    * viên và buổi lấy đầy đủ kể cả khi chưa điểm danh, nên file xuất ra khớp với
    * đúng sĩ số hiện tại của lớp.
    */
-  grid(query: AttendanceGridQuery): AttendanceGridResult {
-    const cls = this.sqlite
-      .prepare(
-        `SELECT cl.name AS className, cl.status AS classStatus, co.name AS courseName
+  async grid(query: AttendanceGridQuery): Promise<AttendanceGridResult> {
+    const cls = await this.queryOne<{ className: string; classStatus: string; courseName: string }>(
+      `SELECT cl.name AS className, cl.status AS classStatus, co.name AS courseName
          FROM classes cl
          JOIN courses co ON co.id = cl.course_id
-         WHERE cl.id = ? AND cl.deleted_at IS NULL`
-      )
-      .get(query.classId) as
-      { className: string; classStatus: string; courseName: string } | undefined
+         WHERE cl.id = ? AND cl.deleted_at IS NULL`,
+      query.classId
+    )
     if (!cls) throw AppError.notFound('Lớp học')
 
     const sessWhere: string[] = ['class_id = ?', 'deleted_at IS NULL', "status != 'cancelled'"]
@@ -167,18 +168,16 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       sessParams.push(query.to)
     }
 
-    const sessions = this.sqlite
-      .prepare(
-        `SELECT id, session_date AS sessionDate, start_time AS startTime, end_time AS endTime
+    const sessions = await this.queryRows<AttendanceGridSession>(
+      `SELECT id, session_date AS sessionDate, start_time AS startTime, end_time AS endTime
          FROM class_sessions
          WHERE ${sessWhere.join(' AND ')}
-         ORDER BY session_date, start_time`
-      )
-      .all(...(sessParams as never[])) as AttendanceGridSession[]
+         ORDER BY session_date, start_time`,
+      ...(sessParams as never[])
+    )
 
-    const students = this.sqlite
-      .prepare(
-        `SELECT s.id AS studentId, s.code AS studentCode, s.full_name AS studentName,
+    const students = await this.queryRows<AttendanceGridStudent>(
+      `SELECT s.id AS studentId, s.code AS studentCode, s.full_name AS studentName,
                 s.school_class AS schoolClass, s.guardian_phone AS guardianPhone
          FROM enrollments e
          JOIN students s ON s.id = e.student_id
@@ -186,7 +185,7 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
            AND (
              e.status = 'studying'
              OR (
-               ? = 'finished'
+               ? IN ('finished','cancelled')
                AND (
                  e.status = 'completed'
                  OR EXISTS (
@@ -200,24 +199,24 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
                )
              )
            )
-         ORDER BY s.full_name`
-      )
-      .all(query.classId, cls.classStatus) as AttendanceGridStudent[]
+         ORDER BY s.full_name`,
+      query.classId,
+      cls.classStatus
+    )
 
     const marks: Record<number, Record<number, AttendanceStatus>> = {}
     if (sessions.length > 0) {
       const placeholders = sessions.map(() => '?').join(',')
-      const rows = this.sqlite
-        .prepare(
-          `SELECT session_id AS sessionId, student_id AS studentId, status
-           FROM attendance
-           WHERE session_id IN (${placeholders}) AND deleted_at IS NULL`
-        )
-        .all(...(sessions.map((s) => s.id) as never[])) as {
+      const rows = await this.queryRows<{
         sessionId: number
         studentId: number
         status: AttendanceStatus
-      }[]
+      }>(
+        `SELECT session_id AS sessionId, student_id AS studentId, status
+           FROM attendance
+           WHERE session_id IN (${placeholders}) AND deleted_at IS NULL`,
+        ...(sessions.map((s) => s.id) as never[])
+      )
 
       for (const r of rows) {
         ;(marks[r.studentId] ??= {})[r.sessionId] = r.status
@@ -232,39 +231,38 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
    * thay vì ném lỗi — người dùng nhập từ file nên không nên dừng toàn bộ.
    * Trả về tổng số bản ghi đã upsert.
    */
-  markMulti(input: MarkMultiAttendanceInput, markedBy: number | null): number {
-    return this.transaction(() => {
+  async markMulti(input: MarkMultiAttendanceInput, markedBy: number | null): Promise<number> {
+    return this.transaction(async () => {
       const now = Date.now()
       const today = localDateYmd()
-      const upsert = this.sqlite.prepare(
-        `INSERT INTO attendance
+      const upsert = `INSERT INTO attendance
           (session_id, student_id, status, note, marked_by, marked_at, created_at, updated_at, deleted_at)
          VALUES (?,?,?,?,?,?,?,?,NULL)
-         ON CONFLICT(session_id, student_id) DO UPDATE SET
-           status = excluded.status,
-           note = excluded.note,
-           marked_by = excluded.marked_by,
-           marked_at = excluded.marked_at,
-           updated_at = excluded.updated_at,
+         ON DUPLICATE KEY UPDATE
+           status = VALUES(status),
+           note = VALUES(note),
+           marked_by = VALUES(marked_by),
+           marked_at = VALUES(marked_at),
+           updated_at = VALUES(updated_at),
            deleted_at = NULL`
-      )
-      const doneSession = this.sqlite.prepare(
-        `UPDATE class_sessions SET status = 'done', updated_at = ? WHERE id = ? AND status = 'scheduled'`
-      )
+      const doneSession = `UPDATE class_sessions SET status = 'done', updated_at = ? WHERE id = ? AND status = 'scheduled'`
 
       let total = 0
       for (const sess of input.sessions) {
-        const session = this.sqlite
-          .prepare(
-            `SELECT cs.id, cs.status, cs.session_date AS sessionDate, cl.status AS classStatus
+        const session = await this.queryOne<{
+          id: number
+          status: string
+          sessionDate: string
+          classStatus: string
+        }>(
+          `SELECT cs.id, cs.status, cs.session_date AS sessionDate, cl.status AS classStatus
              FROM class_sessions cs
              JOIN classes cl ON cl.id = cs.class_id
-             WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL`
-          )
-          .get(sess.sessionId) as
-          { id: number; status: string; sessionDate: string; classStatus: string } | undefined
+             WHERE cs.id = ? AND cs.deleted_at IS NULL AND cl.deleted_at IS NULL FOR UPDATE OF cs`,
+          sess.sessionId
+        )
         if (!session || session.status === 'cancelled') continue
-        if (session.classStatus === 'finished') {
+        if (['finished','cancelled'].includes(session.classStatus)) {
           throw AppError.conflict(
             'Lớp học đã kết thúc. Không thể nhập hoặc chỉnh sửa điểm danh cũ.'
           )
@@ -276,7 +274,8 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
         }
 
         for (const item of sess.items) {
-          upsert.run(
+          await this.execute(
+            upsert,
             sess.sessionId,
             item.studentId,
             item.status,
@@ -288,21 +287,21 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
           )
           total++
         }
-        doneSession.run(now, sess.sessionId)
+        await this.execute(doneSession, now, sess.sessionId)
       }
       return total
     })
   }
 
-  history(query: AttendanceHistoryQuery): PageResult<AttendanceHistoryRow> {
+  async history(query: AttendanceHistoryQuery): Promise<PageResult<AttendanceHistoryRow>> {
     const p = normalizePage(query)
     const where: string[] = ['a.deleted_at IS NULL']
-    const params: unknown[] = []
+    const params: (string | number)[] = []
 
     const kw = likeParam(query.keyword)
     if (kw) {
       where.push(
-        `(s.code LIKE ? ESCAPE '\\' OR search_text(s.full_name) LIKE ? ESCAPE '\\' OR cl.name LIKE ? ESCAPE '\\')`
+        `(s.code COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR s.full_name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!' OR cl.name COLLATE utf8mb4_0900_as_ci LIKE ? ESCAPE '!')`
       )
       params.push(kw, kw, kw)
     }
@@ -338,14 +337,13 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       WHERE ${whereSql}`
 
     const total = (
-      this.sqlite.prepare(`SELECT COUNT(*) AS c ${fromSql}`).get(...(params as never[])) as {
+      (await this.queryOne(`SELECT COUNT(*) AS c ${fromSql}`, ...params)) as {
         c: number
       }
     ).c
 
-    const items = this.sqlite
-      .prepare(
-        `SELECT
+    const items = await this.queryRows<AttendanceHistoryRow>(
+      `SELECT
            a.id, a.session_id AS sessionId, cs.session_date AS sessionDate,
            cs.start_time AS startTime, cs.end_time AS endTime,
            cl.name AS className, co.name AS courseName,
@@ -353,31 +351,32 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
            a.status, a.note, u.full_name AS markedByName, a.marked_at AS markedAt
          ${fromSql}
          ORDER BY cs.session_date DESC, cs.start_time DESC, s.full_name
-         LIMIT ? OFFSET ?`
-      )
-      .all(...(params as never[]), p.limit, p.offset) as AttendanceHistoryRow[]
+         LIMIT ? OFFSET ?`,
+      ...params,
+      String(p.limit),
+      String(p.offset)
+    )
 
     return toPageResult(items, total, p)
   }
 
-  studentSummary(studentId: number): {
+  async studentSummary(studentId: number): Promise<{
     present: number
     excused: number
     absent: number
     late: number
     total: number
-  } {
-    const row = this.sqlite
-      .prepare(
-        `SELECT
+  }> {
+    const row = (await this.queryOne(
+      `SELECT
            SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present,
            SUM(CASE WHEN status = 'excused' THEN 1 ELSE 0 END) AS excused,
            SUM(CASE WHEN status = 'absent'  THEN 1 ELSE 0 END) AS absent,
            SUM(CASE WHEN status = 'late'    THEN 1 ELSE 0 END) AS late,
            COUNT(*) AS total
-         FROM attendance WHERE student_id = ? AND deleted_at IS NULL`
-      )
-      .get(studentId) as {
+         FROM attendance WHERE student_id = ? AND deleted_at IS NULL`,
+      studentId
+    )) as {
       present: number | null
       excused: number | null
       absent: number | null

@@ -1,3 +1,5 @@
+Kế hoạch lịch sử cho bản Web dùng SQLite. Hướng dẫn hiện tại nằm trong [MYSQL.md](MYSQL.md).
+
 Chuyển đổi ứng dụng Electron → Web App
 Ứng dụng hiện tại là Electron desktop app quản lý trung tâm dạy học đầy đủ tính năng: quản lý học sinh, giáo viên, khóa học, lớp học, buổi học, điểm danh, thanh toán, phân quyền RBAC, dashboard, báo cáo, xuất Excel/PDF. Database SQLite cục bộ qua Drizzle ORM.
 

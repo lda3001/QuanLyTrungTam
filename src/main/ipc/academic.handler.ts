@@ -2,9 +2,12 @@ import { registerHandler } from './handler-factory'
 import { IPC } from '@shared/ipc/channels'
 import { PERMISSIONS } from '@shared/constants/permissions'
 import { studentService } from '../services/student.service'
+import { studentZaloService } from '../services/student-zalo.service'
 import { teacherService } from '../services/teacher.service'
 import { courseService } from '../services/course.service'
+import { classSettlement } from '../services/class-settlement.service'
 import { classService } from '../services/class.service'
+import { roomDirectory,saveRoom,roomBookings } from '../services/rooms'
 import { classSessionService } from '../services/session.service'
 import { attendanceService } from '../services/attendance.service'
 import { fileService } from '../services/file.service'
@@ -40,6 +43,37 @@ export function registerStudentHandlers(): void {
   )
   registerHandler(IPC.STUDENT_GET, { permission: P.STUDENT_VIEW }, (id: number) =>
     studentService.get(id)
+  )
+  registerHandler(
+    IPC.STUDENT_ZALO_RESOLVE,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.resolve
+  )
+  registerHandler(
+    IPC.STUDENT_ZALO_PROFILE,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.profile
+  )
+  registerHandler(
+    IPC.STUDENT_ZALO_HISTORY,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.history
+  )
+  registerHandler(IPC.STUDENT_ZALO_SEND, { permission: P.STUDENT_ZALO_CHAT }, studentZaloService.send)
+  registerHandler(
+    IPC.STUDENT_ZALO_STICKERS,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.stickers
+  )
+  registerHandler(
+    IPC.STUDENT_ZALO_FRIEND_STATUS,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.friendStatus
+  )
+  registerHandler(
+    IPC.STUDENT_ZALO_FRIEND_INVITE,
+    { permission: P.STUDENT_ZALO_CHAT },
+    studentZaloService.inviteFriend
   )
   registerHandler(IPC.STUDENT_CREATE, { permission: P.STUDENT_CREATE }, (i: StudentInput) =>
     studentService.create(i)
@@ -128,6 +162,7 @@ export function registerCourseHandlers(): void {
 export function registerClassHandlers(): void {
   const P = PERMISSIONS
 
+  registerHandler(IPC.CLASS_SETTLEMENT,{permission:P.CLASS_VIEW},classSettlement)
   registerHandler(IPC.CLASS_LIST, { permission: P.CLASS_VIEW }, (q: ClassQuery) =>
     classService.list(q)
   )
@@ -198,6 +233,14 @@ export function registerSessionHandlers(): void {
   )
   registerHandler(IPC.SESSION_MOVE, { permission: P.SCHEDULE_MANAGE }, (i: MoveSessionInput) =>
     classSessionService.move(i)
+  )
+  registerHandler(IPC.ROOM_LIST, {}, roomDirectory)
+  registerHandler(IPC.ROOM_SAVE, {permission: P.SCHEDULE_MANAGE}, saveRoom)
+  registerHandler(IPC.ROOM_BOOKINGS, {permission: P.SCHEDULE_VIEW}, roomBookings)
+  registerHandler(
+    IPC.SESSION_PREVIEW,
+    { permission: P.SCHEDULE_MANAGE },
+    (i: GenerateSessionsInput) => classSessionService.preview(i)
   )
   registerHandler(
     IPC.SESSION_GENERATE,

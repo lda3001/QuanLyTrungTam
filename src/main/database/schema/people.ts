@@ -1,29 +1,37 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  bigint,
+  index,
+  longtext,
+  mysqlTable,
+  text,
+  uniqueIndex,
+  varchar
+} from 'drizzle-orm/mysql-core'
 import { timestamps } from './base'
 
 /** Học viên */
-export const students = sqliteTable(
+export const students = mysqlTable(
   'students',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    fullName: text('full_name').notNull(),
-    gender: text('gender').notNull().default('male'),
-    birthDate: text('birth_date'),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    fullName: varchar('full_name', { length: 255 }).notNull(),
+    gender: varchar('gender', { length: 32 }).notNull().default('male'),
+    birthDate: varchar('birth_date', { length: 32 }),
     email: text('email'),
-    phone: text('phone'),
+    phone: varchar('phone', { length: 255 }),
     address: text('address'),
     /**
      * Lớp của học sinh Ở TRƯỜNG PHỔ THÔNG (ví dụ "10A1", "6A3").
      * KHÔNG liên quan tới lớp học tại trung tâm — lớp trung tâm nằm ở bảng
      * `classes` và liên kết qua `enrollments`.
      */
-    schoolClass: text('school_class'),
+    schoolClass: varchar('school_class', { length: 255 }),
     guardianName: text('guardian_name'),
     guardianPhone: text('guardian_phone'),
     note: text('note'),
-    status: text('status').notNull().default('active'),
-    avatar: text('avatar'),
+    status: varchar('status', { length: 255 }).notNull().default('active'),
+    avatar: longtext('avatar'),
     ...timestamps
   },
   (t) => ({
@@ -38,22 +46,22 @@ export const students = sqliteTable(
 )
 
 /** Giáo viên */
-export const teachers = sqliteTable(
+export const teachers = mysqlTable(
   'teachers',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    fullName: text('full_name').notNull(),
-    gender: text('gender').notNull().default('male'),
-    birthDate: text('birth_date'),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    fullName: varchar('full_name', { length: 255 }).notNull(),
+    gender: varchar('gender', { length: 32 }).notNull().default('male'),
+    birthDate: varchar('birth_date', { length: 32 }),
     email: text('email'),
-    phone: text('phone'),
+    phone: varchar('phone', { length: 255 }),
     address: text('address'),
     specialization: text('specialization'),
     degree: text('degree'),
-    salary: integer('salary').notNull().default(0),
-    hireDate: text('hire_date'),
-    status: text('status').notNull().default('active'),
+    salary: bigint('salary', { mode: 'number' }).notNull().default(0),
+    hireDate: varchar('hire_date', { length: 32 }),
+    status: varchar('status', { length: 255 }).notNull().default('active'),
     note: text('note'),
     ...timestamps
   },

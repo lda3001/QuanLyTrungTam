@@ -3,6 +3,9 @@ out
 dist
 release
 *.local
+.env
+.env.*
+!.env.example
 .DS_Store
 .eslintcache
 *.log

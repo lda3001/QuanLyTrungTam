@@ -1,4 +1,4 @@
-import { integer } from 'drizzle-orm/sqlite-core'
+import { bigint } from 'drizzle-orm/mysql-core'
 
 /**
  * Bộ cột dấu thời gian dùng chung cho MỌI bảng.
@@ -10,11 +10,11 @@ import { integer } from 'drizzle-orm/sqlite-core'
  *   lại để đối soát và khôi phục.
  */
 export const timestamps = {
-  createdAt: integer('created_at')
+  createdAt: bigint('created_at', { mode: 'number' })
     .notNull()
     .$defaultFn(() => Date.now()),
-  updatedAt: integer('updated_at')
+  updatedAt: bigint('updated_at', { mode: 'number' })
     .notNull()
     .$defaultFn(() => Date.now()),
-  deletedAt: integer('deleted_at')
+  deletedAt: bigint('deleted_at', { mode: 'number' })
 }

@@ -1,5 +1,7 @@
 import { analyticsRepository } from '../repositories/analytics.repository'
 import { settingRepository } from '../repositories/setting.repository'
+import { PERMISSIONS } from '@shared/constants/permissions'
+import { sessionStore } from './session.store'
 import { audit } from './audit'
 import { AppError } from '../utils/errors'
 import type {
@@ -25,7 +27,7 @@ function toYm(d: Date): string {
 }
 
 export class DashboardService {
-  data(): DashboardData {
+  async data(): Promise<DashboardData> {
     const now = new Date()
 
     const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
@@ -36,34 +38,43 @@ export class DashboardService {
       months.push(toYm(new Date(now.getFullYear(), now.getMonth() - i, 1)))
     }
 
-    return analyticsRepository.dashboard(toYmd(now), toYm(now), toYm(prev), months)
+    return analyticsRepository.dashboard(
+      toYmd(now),
+      toYm(now),
+      toYm(prev),
+      months,
+      sessionStore.has(PERMISSIONS.PAYMENT_VIEW)
+    )
   }
 }
 
 export class ReportService {
-  revenue(range: ReportRange & { groupBy?: 'day' | 'month' }): RevenueReport {
+  async revenue(range: ReportRange & { groupBy?: 'day' | 'month' }): Promise<RevenueReport> {
     this.validateRange(range)
-    const report = analyticsRepository.revenueReport(range, range.groupBy === 'day' ? 'day' : 'month')
-    audit('view', 'reports', null, `Xem báo cáo doanh thu ${range.from} → ${range.to}`)
+    const report = await analyticsRepository.revenueReport(
+      range,
+      range.groupBy === 'day' ? 'day' : 'month'
+    )
+    await audit('view', 'reports', null, `Xem báo cáo doanh thu ${range.from} → ${range.to}`)
     return report
   }
 
-  tuition(range: ReportRange): TuitionReportRow[] {
+  async tuition(range: ReportRange): Promise<TuitionReportRow[]> {
     this.validateRange(range)
     return analyticsRepository.tuitionReport(range)
   }
 
-  attendance(range: ReportRange): AttendanceReportRow[] {
+  async attendance(range: ReportRange): Promise<AttendanceReportRow[]> {
     this.validateRange(range)
     return analyticsRepository.attendanceReport(range)
   }
 
-  students(range: ReportRange): StudentReportRow[] {
+  async students(range: ReportRange): Promise<StudentReportRow[]> {
     this.validateRange(range)
     return analyticsRepository.studentReport(range)
   }
 
-  teachers(range: ReportRange): TeacherReportRow[] {
+  async teachers(range: ReportRange): Promise<TeacherReportRow[]> {
     this.validateRange(range)
     return analyticsRepository.teacherReport(range)
   }
@@ -80,11 +91,11 @@ export class ReportService {
 }
 
 export class SettingService {
-  getAll(): AppSetting[] {
+  async getAll(): Promise<AppSetting[]> {
     return settingRepository.getAll()
   }
 
-  update(values: Record<string, string>): boolean {
+  async update(values: Record<string, string>): Promise<boolean> {
     // Tiền tố mã ảnh hưởng trực tiếp tới dữ liệu sinh sau này — kiểm tra chặt
     for (const key of ['receiptPrefix', 'studentPrefix', 'teacherPrefix']) {
       const v = values[key]
@@ -93,8 +104,8 @@ export class SettingService {
       }
     }
 
-    settingRepository.updateMany(values)
-    audit('update', 'settings', null, `Cập nhật ${Object.keys(values).length} cấu hình`, {
+    await settingRepository.updateMany(values)
+    await audit('update', 'settings', null, `Cập nhật ${Object.keys(values).length} cấu hình`, {
       keys: Object.keys(values)
     })
     return true

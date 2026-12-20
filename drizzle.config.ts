@@ -1,11 +1,7 @@
-import type { Config } from 'drizzle-kit'
+import { defineConfig } from 'drizzle-kit'
 
-/**
- * Chỉ dùng cho `npm run db:generate` — sinh file SQL migration từ schema.
- * Ứng dụng lúc chạy sẽ đọc các file trong thư mục /drizzle và áp dụng tuần tự.
- */
-export default {
+export default defineConfig({
   schema: './src/main/database/schema/index.ts',
-  out: './drizzle',
-  dialect: 'sqlite'
-} satisfies Config
+  out: './drizzle/mysql',
+  dialect: 'mysql'
+})

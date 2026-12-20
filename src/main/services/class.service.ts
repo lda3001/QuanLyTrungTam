@@ -15,29 +15,29 @@ import type {
 } from '@shared/types/dto'
 
 export class ClassService {
-  list(query: ClassQuery): PageResult<ClassRoomDetail> {
+  async list(query: ClassQuery): Promise<PageResult<ClassRoomDetail>> {
     return classRepository.list(query ?? {})
   }
 
-  get(id: number): ClassRoomDetail {
+  async get(id: number): Promise<ClassRoomDetail> {
     return classRepository.detail(id)
   }
 
-  create(input: ClassInput): ClassRoomDetail {
-    this.validate(input)
-    const cls = classRepository.create(input)
-    audit('create', 'classes', cls.id, `Thêm lớp ${cls.code} — ${cls.name}`)
+  async create(input: ClassInput): Promise<ClassRoomDetail> {
+    await this.validate(input)
+    const cls = await classRepository.create(input)
+    await audit('create', 'classes', cls.id, `Thêm lớp ${cls.code} — ${cls.name}`)
     return cls
   }
 
-  update(id: number, input: ClassInput): ClassRoomDetail {
-    this.validate(input)
-    const cls = classRepository.update(id, input)
-    audit('update', 'classes', cls.id, `Cập nhật lớp ${cls.code} — ${cls.name}`)
+  async update(id: number, input: ClassInput): Promise<ClassRoomDetail> {
+    await this.validate(input)
+    const cls = await classRepository.update(id, input)
+    await audit('update', 'classes', cls.id, `Cập nhật lớp ${cls.code} — ${cls.name}`)
     return cls
   }
 
-  continueClass(sourceClassId: number, input: ContinueClassInput): ClassRoomDetail {
+  async continueClass(sourceClassId: number, input: ContinueClassInput): Promise<ClassRoomDetail> {
     if (!Number.isInteger(sourceClassId) || sourceClassId < 1) {
       throw AppError.validation('Lớp nguồn không hợp lệ.')
     }
@@ -67,8 +67,8 @@ export class ClassService {
       seen.add(key)
     }
 
-    const nextClass = classRepository.continueClass(sourceClassId, input)
-    audit(
+    const nextClass = await classRepository.continueClass(sourceClassId, input)
+    await audit(
       'continue',
       'classes',
       nextClass.id,
@@ -84,30 +84,30 @@ export class ClassService {
     return nextClass
   }
 
-  remove(id: number): boolean {
-    const cls = classRepository.findByIdOrFail(id, 'Lớp học')
-    classRepository.assertDeletable(id)
-    const done = classRepository.softDelete(id)
-    if (done) audit('delete', 'classes', id, `Xoá lớp ${cls.code} — ${cls.name}`)
+  async remove(id: number): Promise<boolean> {
+    const cls = await classRepository.findByIdOrFail(id, 'Lớp học')
+    await classRepository.assertDeletable(id)
+    const done = await classRepository.softDelete(id)
+    if (done) await audit('delete', 'classes', id, `Xoá lớp ${cls.code} — ${cls.name}`)
     return done
   }
 
-  options(includeFinished = false): SelectOption[] {
+  async options(includeFinished = false): Promise<SelectOption[]> {
     return classRepository.options(includeFinished)
   }
 
-  students(classId: number): EnrollmentDetail[] {
+  async students(classId: number): Promise<EnrollmentDetail[]> {
     return classRepository.studentsOfClass(classId)
   }
 
-  availableStudents(classId: number, keyword?: string): Student[] {
+  async availableStudents(classId: number, keyword?: string): Promise<Student[]> {
     return classRepository.availableStudents(classId, keyword)
   }
 
-  enroll(input: EnrollInput): number {
+  async enroll(input: EnrollInput): Promise<number> {
     if (!input.studentIds?.length) throw AppError.validation('Chưa chọn học viên nào.')
-    const count = classRepository.enroll(input)
-    audit(
+    const count = await classRepository.enroll(input)
+    await audit(
       'enroll',
       'enrollments',
       input.classId,
@@ -119,7 +119,7 @@ export class ClassService {
     return count
   }
 
-  updateEnrollment(input: UpdateEnrollmentInput): EnrollmentDetail {
+  async updateEnrollment(input: UpdateEnrollmentInput): Promise<EnrollmentDetail> {
     if (!input?.id) throw AppError.validation('Thiếu thông tin ghi danh.')
     const parsedDate = input.enrollDate ? new Date(`${input.enrollDate}T00:00:00Z`) : null
     if (
@@ -132,11 +132,11 @@ export class ClassService {
       throw AppError.validation('Ngày ghi danh không hợp lệ.')
     }
 
-    const { enrollment, oldDate, oldPayable } = classRepository.updateEnrollmentDate(
+    const { enrollment, oldDate, oldPayable } = await classRepository.updateEnrollmentDate(
       input.id,
       input.enrollDate
     )
-    audit(
+    await audit(
       'update',
       'enrollments',
       input.id,
@@ -151,10 +151,10 @@ export class ClassService {
     return enrollment
   }
 
-  unenroll(enrollmentId: number): boolean {
-    const done = classRepository.unenroll(enrollmentId)
+  async unenroll(enrollmentId: number): Promise<boolean> {
+    const done = await classRepository.unenroll(enrollmentId)
     if (done)
-      audit(
+      await audit(
         'unenroll',
         'enrollments',
         enrollmentId,
@@ -164,10 +164,10 @@ export class ClassService {
   }
 
   /** Xếp học viên vào lớp hàng loạt từ file Excel (chỉ khớp học viên đã có) */
-  enrollImport(input: EnrollImportInput): ImportResult {
+  async enrollImport(input: EnrollImportInput): Promise<ImportResult> {
     if (!input?.rows?.length) throw AppError.validation('Không có dòng nào để nhập.')
-    const result = classRepository.enrollImport(input)
-    audit(
+    const result = await classRepository.enrollImport(input)
+    await audit(
       'enroll',
       'enrollments',
       input.classId,
@@ -177,9 +177,9 @@ export class ClassService {
     return result
   }
 
-  private validate(input: ClassInput): void {
+  private async validate(input: ClassInput): Promise<void> {
     if (!input.name?.trim()) throw AppError.validation('Tên lớp không được để trống.')
-    if (!courseRepository.exists(input.courseId))
+    if (!(await courseRepository.exists(input.courseId)))
       throw AppError.validation('Khoá học không tồn tại.')
     if (input.maxStudents < 1) throw AppError.validation('Sĩ số tối đa phải lớn hơn 0.')
     if (input.tuitionFee != null && (!Number.isFinite(input.tuitionFee) || input.tuitionFee < 0)) {

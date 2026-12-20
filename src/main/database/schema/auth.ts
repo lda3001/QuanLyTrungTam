@@ -1,17 +1,26 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  bigint,
+  index,
+  int,
+  longtext,
+  mysqlTable,
+  text,
+  uniqueIndex,
+  varchar
+} from 'drizzle-orm/mysql-core'
 import { timestamps } from './base'
 import { teachers } from './people'
 
 /** Vai trò: admin / manager / teacher / cashier (và vai trò tự tạo) */
-export const roles = sqliteTable(
+export const roles = mysqlTable(
   'roles',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
     description: text('description'),
     /** 1 = vai trò hệ thống, không cho xoá */
-    isSystem: integer('is_system').notNull().default(0),
+    isSystem: int('is_system').notNull().default(0),
     ...timestamps
   },
   (t) => ({
@@ -21,13 +30,13 @@ export const roles = sqliteTable(
 )
 
 /** Danh mục quyền — seed từ hằng số PERMISSIONS, dùng để render cây phân quyền */
-export const permissions = sqliteTable(
+export const permissions = mysqlTable(
   'permissions',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
-    groupKey: text('group_key').notNull().default('other'),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    code: varchar('code', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    groupKey: varchar('group_key', { length: 255 }).notNull().default('other'),
     ...timestamps
   },
   (t) => ({
@@ -37,14 +46,14 @@ export const permissions = sqliteTable(
 )
 
 /** Bảng nối vai trò ↔ quyền */
-export const rolePermissions = sqliteTable(
+export const rolePermissions = mysqlTable(
   'role_permissions',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    roleId: integer('role_id')
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    roleId: bigint('role_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => roles.id, { onDelete: 'cascade' }),
-    permissionCode: text('permission_code').notNull(),
+    permissionCode: varchar('permission_code', { length: 255 }).notNull(),
     ...timestamps
   },
   (t) => ({
@@ -54,24 +63,26 @@ export const rolePermissions = sqliteTable(
 )
 
 /** Tài khoản đăng nhập / nhân viên */
-export const users = sqliteTable(
+export const users = mysqlTable(
   'users',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    username: text('username').notNull(),
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    username: varchar('username', { length: 255 }).notNull(),
     /** Định dạng: scrypt$N$r$p$<salt-hex>$<hash-hex> — không bao giờ lưu plaintext */
     passwordHash: text('password_hash').notNull(),
-    fullName: text('full_name').notNull(),
+    fullName: varchar('full_name', { length: 255 }).notNull(),
     email: text('email'),
-    phone: text('phone'),
-    roleId: integer('role_id')
+    phone: varchar('phone', { length: 255 }),
+    roleId: bigint('role_id', { mode: 'number', unsigned: true })
       .notNull()
       .references(() => roles.id),
     /** Liên kết tới hồ sơ giáo viên nếu tài khoản này là giáo viên */
-    teacherId: integer('teacher_id').references(() => teachers.id),
-    avatar: text('avatar'),
-    isActive: integer('is_active').notNull().default(1),
-    lastLoginAt: integer('last_login_at'),
+    teacherId: bigint('teacher_id', { mode: 'number', unsigned: true }).references(
+      () => teachers.id
+    ),
+    avatar: longtext('avatar'),
+    isActive: int('is_active').notNull().default(1),
+    lastLoginAt: bigint('last_login_at', { mode: 'number' }),
     /** Cơ chế "quên mật khẩu nội bộ": câu hỏi + đáp án đã băm */
     securityQuestion: text('security_question'),
     securityAnswerHash: text('security_answer_hash'),
